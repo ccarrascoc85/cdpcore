@@ -5,9 +5,11 @@
   </picture>
 </p>
 
-<p align="center"><b>Dedicated CD playback appliance for Raspberry Pi.</b></p>
+# CDPcore — Bit-perfect audio CD player for Raspberry Pi
 
-<p align="center"><i>A CD player with network-based control, designed for bit-perfect playback and full control over the audio pipeline.</i></p>
+Play physical audio CDs on a Raspberry Pi with a USB optical drive and a USB DAC. Control playback from your phone or computer on the local network. CDPcore plays readable audio at the original 16-bit / 44.1 kHz stereo format, with gapless transitions during continuous playback and optional Roon integration.
+
+[Quick install](#quick-install-recommended) · [Hardware compatibility](#hardware) · [Latest release](https://github.com/ccarrascoc85/cdpcore/releases/latest)
 
 ![CDPcore web UI playing a disc](assets/screenshots/desktop-dark.png)
 
