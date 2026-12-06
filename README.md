@@ -9,7 +9,7 @@
 
 Play physical audio CDs on a Raspberry Pi with a USB optical drive and a USB DAC. Control playback from your phone or computer on the local network. CDPcore plays readable audio at the original 16-bit / 44.1 kHz stereo format, with gapless transitions during continuous playback and optional Roon integration.
 
-[Quick install](#quick-install-recommended) · [Hardware compatibility](#hardware) · [Latest release](https://github.com/ccarrascoc85/cdpcore/releases/latest)
+[Project website](https://ccarrascoc85.github.io/cdpcore/) · [Quick install](#quick-install-recommended) · [Hardware compatibility](#hardware) · [Latest release](https://github.com/ccarrascoc85/cdpcore/releases/latest)
 
 ![CDPcore web UI playing a disc](assets/screenshots/desktop-dark.png)
 
