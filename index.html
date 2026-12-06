@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CDPcore — Bit-perfect audio CD player for Raspberry Pi</title>
+  <meta name="description" content="Build a Raspberry Pi audio CD player with a USB optical drive and USB DAC. CDPcore offers bit-perfect playback, local browser controls, and optional Roon integration.">
+  <link rel="canonical" href="https://ccarrascoc85.github.io/cdpcore/">
+  <link rel="icon" href="https://raw.githubusercontent.com/ccarrascoc85/cdpcore/main/backend/favicon/favicon-32x32.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="CDPcore">
+  <meta property="og:title" content="CDPcore — Bit-perfect audio CD player for Raspberry Pi">
+  <meta property="og:description" content="Turn a Raspberry Pi, a USB optical drive, and a USB DAC into a dedicated player for your audio CDs.">
+  <meta property="og:url" content="https://ccarrascoc85.github.io/cdpcore/">
+  <meta property="og:image" content="https://raw.githubusercontent.com/ccarrascoc85/cdpcore/main/assets/screenshots/desktop-dark.png">
+  <meta property="og:image:alt" content="CDPcore's browser interface during audio CD playback">
+  <meta name="twitter:card" content="summary_large_image">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #11110f;
+      --text: #f4eee4;
+      --muted: #c1b9ab;
+      --line: #3b372f;
+      --accent: #ffc66b;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.65 system-ui, sans-serif; }
+    a { color: var(--accent); text-underline-offset: .2em; }
+    a:focus-visible { outline: .15rem solid var(--accent); outline-offset: .25rem; }
+    header, main, footer { width: min(70rem, calc(100% - 3rem)); margin-inline: auto; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding-block: 1.15rem; border-bottom: 1px solid var(--line); }
+    .brand { display: flex; align-items: center; gap: .6rem; color: var(--text); font-weight: 750; letter-spacing: .06em; }
+    .hero { display: grid; grid-template-columns: 1.1fr 1fr; align-items: center; gap: clamp(2rem, 5vw, 4.5rem); padding-block: clamp(3rem, 8vw, 6rem); }
+    h1, h2, h3 { line-height: 1.12; }
+    h1 { margin: 0 0 1.3rem; font-size: clamp(2.5rem, 5.25vw, 4.45rem); letter-spacing: -.045em; text-wrap: balance; }
+    h2 { font-size: clamp(1.7rem, 3vw, 2.45rem); margin-top: 0; letter-spacing: -.025em; }
+    h3 { margin: 0 0 .55rem; font-size: 1.1rem; }
+    p, dd { color: var(--muted); }
+    .intro { max-width: 36rem; font-size: 1.18rem; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.35rem; margin-top: 1.65rem; }
+    .primary { display: inline-block; padding: .7rem 1.1rem; border-radius: .35rem; background: var(--accent); color: var(--bg); font-weight: 750; text-decoration: none; }
+    figure { margin: 0; }
+    .preview { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: .65rem; }
+    figcaption { margin-top: .6rem; color: var(--muted); font-size: .875rem; }
+    .details { border-top: 1px solid var(--line); padding-block: 2.5rem; }
+    .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem 2rem; }
+    .features p { margin: 0; }
+    .hardware { max-width: 45rem; }
+    dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: .65rem 1.25rem; }
+    dt { font-weight: 650; }
+    dd { margin: 0; }
+    footer { border-top: 1px solid var(--line); padding-block: 1.75rem; }
+
+    @media (max-width: 48rem) {
+      .hero, .features { grid-template-columns: 1fr; }
+      .preview { max-width: 32rem; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="brand">
+      <img src="https://raw.githubusercontent.com/ccarrascoc85/cdpcore/main/backend/favicon/favicon-32x32.png" width="28" height="28" alt="">
+      CDPcore
+    </span>
+    <a href="https://github.com/ccarrascoc85/cdpcore">View on GitHub</a>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="title">
+      <div>
+        <h1 id="title">Bit-perfect audio CD player for Raspberry Pi</h1>
+        <p class="intro">Turn a Raspberry Pi, a USB optical drive, and a USB DAC into a dedicated player for your audio CDs. Insert a disc and control playback from a browser on your local network.</p>
+        <div class="actions">
+          <a class="primary" href="https://github.com/ccarrascoc85/cdpcore#quick-install-recommended">Installation guide</a>
+          <a href="https://github.com/ccarrascoc85/cdpcore/releases/latest">Latest release</a>
+        </div>
+      </div>
+      <figure>
+        <img class="preview" src="https://raw.githubusercontent.com/ccarrascoc85/cdpcore/main/assets/screenshots/desktop-dark.png" width="1400" height="1524" alt="CDPcore browser interface showing track controls, elapsed time, cover art, and the disc track list">
+        <figcaption>CDPcore’s browser interface during CD playback</figcaption>
+      </figure>
+    </section>
+
+    <section class="details" aria-labelledby="playback">
+      <h2 id="playback">Playback and control</h2>
+      <div class="features">
+        <div>
+          <h3>Direct CD-to-DAC playback</h3>
+          <p>CD audio goes through mpv and ALSA to the USB DAC at 16-bit / 44.1 kHz stereo. Readable samples stay bit-perfect, natural track transitions are gapless, and read errors receive bounded concealment.</p>
+        </div>
+        <div>
+          <h3>Control from your browser</h3>
+          <p>Play, pause, skip tracks, or eject a disc from a phone or computer on the LAN. CDPcore looks up album details, track names, and cover art.</p>
+        </div>
+        <div>
+          <h3>Optional Roon integration</h3>
+          <p>Pause a Roon zone when a CD starts playing and optionally resume it when CD playback stops or the disc is ejected.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="details" aria-labelledby="hardware">
+      <div class="hardware">
+        <h2 id="hardware">What you need</h2>
+        <dl>
+          <dt>Reference setup</dt>
+          <dd>Raspberry Pi 4 with Raspberry Pi OS Bookworm (64-bit).</dd>
+          <dt>Audio hardware</dt>
+          <dd>A USB optical drive that reads audio CDs and a USB Audio Class DAC.</dd>
+          <dt>Tested Pi 3 setup</dt>
+          <dd>Raspberry Pi 3 Model B, LG GP50NB40 USB optical drive, and Topping E50 DAC.</dd>
+        </dl>
+        <p><a href="https://github.com/ccarrascoc85/cdpcore#hardware">See hardware compatibility and test results on GitHub</a>.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer><a href="https://github.com/ccarrascoc85/cdpcore/issues">Report a problem or share your hardware setup</a></footer>
+</body>
+</html>
