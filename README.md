@@ -863,6 +863,17 @@ Check `ReadWritePaths` in `cdpcore-extension.service` includes `/home/cdplayer`.
 
 ---
 
+## Development
+
+CDPcore is developed with AI assistance, with distinct roles:
+
+- **Analysis and design.** AI is used for in-depth reasoning on the hard problems, such as drive behaviour and read-error handling. Conclusions are checked against measurements on real hardware.
+- **Implementation.** Code is written with AI assistance, from a written brief for each major change.
+- **Review.** Each result is reviewed in a separate step, technically and for coherence with the product's principles: readable audio is never altered, and the drive stays quiet.
+- **Decisions.** The maintainer decides what the product does and cuts every release, after a 24-hour soak on the appliance.
+
+---
+
 ## License
 
 MIT
