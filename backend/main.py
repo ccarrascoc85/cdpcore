@@ -457,6 +457,10 @@ async def _disc_monitor():
     await asyncio.sleep(2)          # let uvicorn finish binding
     loop = asyncio.get_running_loop()
     last_id: Optional[str] = None   # None = no disc / unknown
+    # Autoplay needs a real insertion: the drive was seen empty since the last
+    # load. A disc already inside at startup, or one detected again after a read
+    # error, never starts by itself.
+    seen_empty = False
     pending_read: Optional[asyncio.Future] = None
     pending_read_started: Optional[float] = None
     pending_read_timeout_logged = False
@@ -513,6 +517,7 @@ async def _disc_monitor():
                     continue
                 if not present:
                     logger.info("Disc removed (ioctl)")
+                    seen_empty = True
                     # Reset state and broadcast before stopping mpv — player.stop()
                     # blocks up to 3 s waiting for the process; doing it in an
                     # executor keeps the event loop (and WS broadcast) responsive.
@@ -552,6 +557,7 @@ async def _disc_monitor():
                     await asyncio.sleep(2)
                     continue
                 elif drv in (1, 2): # CDS_NO_DISC / CDS_TRAY_OPEN — confirmed empty
+                    seen_empty = True
                     await asyncio.sleep(5)
                     continue
                 # drv == 4 (CDS_DISC_OK) or 0 (unknown) → proceed to read_disc_id()
@@ -643,7 +649,9 @@ async def _disc_monitor():
                         logger.warning(f"Stop before disc swap failed: {e}")
                 state.state = CDState.LOADED
                 state.loading = True
-                await _load_disc_metadata()
+                inserted, seen_empty = seen_empty, False
+                await _load_disc_metadata(
+                    autoplay=inserted and playback_config.get_settings()["autoplay"])
                 state.loading = False
                 last_id = current_id
                 await _broadcast_state()
@@ -676,9 +684,12 @@ async def _disc_monitor():
 
 
 def _on_disc_error():
-    """Called by player monitor thread when mpv exits due to disc error (ejection, read failure)."""
+    """Called by player monitor thread when a segment ends early (ejection, read
+    failure, audio output failure)."""
     state = get_state()
-    if player.get_player_status().get("error") == "drive_stalled":
+    status = player.get_player_status()
+    audio_failed = status.get("stop_cause") == "audio_output"
+    if status.get("error") == "drive_stalled":
         _mark_drive_stalled(state)
         return
     try:
@@ -697,12 +708,15 @@ def _on_disc_error():
     except Exception:
         still_present = False
     if still_present is True:
-        logger.info("Disc read error — disc still present, returning to LOADED")
+        logger.info("%s — disc still present, returning to LOADED",
+                    "Audio output error" if audio_failed else "Playback ended early")
         state.state        = CDState.LOADED
         state.elapsed      = 0
         state.buffering    = False
         state.track_number = 0
         state.track_title  = None
+        if audio_failed:
+            state.error = "audio_output"
     else:
         if still_present is _DRIVE_UNKNOWN:
             logger.warning("Disc presence unknown after read error; resetting to IDLE")
@@ -997,8 +1011,23 @@ async def cd_ejected():
     return {"ok": True}
 
 
-async def _load_disc_metadata():
-    """Background task: read TOC + MusicBrainz lookup + cache cover art."""
+def _autoplay():
+    """Start an inserted disc through the same path and checks as /play."""
+    if get_state().state != CDState.LOADED:
+        return                      # the user already acted, or the disc is gone
+    try:
+        play_from_start()
+        logger.info("Autoplay: disc started")
+    except HTTPException as exc:
+        logger.warning("Autoplay: not started (%s)", exc.detail)
+
+
+async def _load_disc_metadata(autoplay: bool = False):
+    """Background task: read TOC + MusicBrainz lookup + cache cover art.
+
+    With autoplay, playback starts as soon as the drive work here is done;
+    titles and cover arrive while the first track is already playing.
+    """
     state = get_state()
     state.read_errors = state.c2_frames = 0
     state.c2_available = None
@@ -1028,6 +1057,12 @@ async def _load_disc_metadata():
         state.c2_available = None
         logger.info("Disc-load C2 probe unavailable: %s", exc)
 
+    if autoplay and toc:
+        state.disc_id = disc_id or "unknown"
+        state.tracks = [TrackInfo(n, f"Track {n}", d) for n, d in toc]
+        state.loading = False
+        loop.run_in_executor(None, _autoplay)
+
     if not disc_id:
         logger.error("Could not read disc ID; proceeding without metadata")
         state.disc_id = "unknown"
@@ -1039,6 +1074,10 @@ async def _load_disc_metadata():
 
     # MusicBrainz lookup
     mb_data = await loop.run_in_executor(None, metadata.lookup_disc, disc_id)
+    if state.disc_id != disc_id:
+        logger.info("Disc removed during metadata lookup; result discarded")
+        state.loading = False
+        return
     if mb_data:
         state.album     = mb_data.get("album", "Unknown Album")
         state.artist    = mb_data.get("artist", "Unknown Artist")
@@ -1057,7 +1096,7 @@ async def _load_disc_metadata():
             local = await loop.run_in_executor(
                 None, metadata.fetch_and_cache_cover, state.cover_url, disc_id
             )
-            if local:
+            if local and state.disc_id == disc_id:
                 state.cover_local_path = str(local)
     else:
         # MusicBrainz had no match — try GnuDB (CDDB) as fallback
@@ -1066,6 +1105,10 @@ async def _load_disc_metadata():
             gnudb_data = await loop.run_in_executor(
                 None, metadata.lookup_disc_gnudb, cddb_info
             )
+            if state.disc_id != disc_id:
+                logger.info("Disc removed during metadata lookup; result discarded")
+                state.loading = False
+                return
 
         if gnudb_data:
             state.album  = gnudb_data.get("album", "Unknown Album")
@@ -1085,12 +1128,12 @@ async def _load_disc_metadata():
             itunes_url = await loop.run_in_executor(
                 None, metadata.fetch_itunes_cover_url, state.artist, state.album
             )
-            if itunes_url:
+            if itunes_url and state.disc_id == disc_id:
                 state.cover_url = itunes_url
                 local = await loop.run_in_executor(
                     None, metadata.fetch_and_cache_cover, itunes_url, disc_id
                 )
-                if local:
+                if local and state.disc_id == disc_id:
                     state.cover_local_path = str(local)
         else:
             state.album  = "Unknown Album"
@@ -1098,6 +1141,9 @@ async def _load_disc_metadata():
             if toc:
                 state.tracks = [TrackInfo(n, f"Track {n}", d) for n, d in toc]
 
+    current = next((t for t in state.tracks if t.number == state.track_number), None)
+    if current:                     # already playing: replace the generic title
+        state.track_title = current.title
     state.loading = False
     logger.info(
         f"Disc loaded: '{state.album}' by '{state.artist}' "

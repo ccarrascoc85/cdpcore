@@ -222,6 +222,7 @@ function statusLine() {
   const zone = settings.zone_name ? `zone: ${settings.zone_name}` : "no zone selected";
   if (!currentStatus) return { text: "Waiting for the CDPcore backend", error: true };
   if (currentStatus.error === "drive_stalled") return { text: `Drive error \u00b7 ${zone}`, error: true };
+  if (currentStatus.error === "audio_output") return { text: `Audio output error \u00b7 ${zone}`, error: true };
   const album = currentStatus.album ? ` \u00b7 ${currentStatus.album}` : "";
   switch (currentStatus.state) {
     case "playing": return { text: `Playing track ${currentStatus.track_number}${album} \u00b7 ${zone}`, error: false };

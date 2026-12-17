@@ -4,9 +4,15 @@ import os
 import threading
 from pathlib import Path
 
-DEFAULTS = {"read_mode": "continuous", "gap_treatment": "mirror"}
-CHOICES = {"read_mode": ("continuous", "recovery"), "gap_treatment": ("mirror", "silence")}
+DEFAULTS = {"read_mode": "continuous", "gap_treatment": "mirror", "autoplay": False}
+CHOICES = {"read_mode": ("continuous", "recovery"), "gap_treatment": ("mirror", "silence"),
+           "autoplay": (False, True)}
 _lock = threading.RLock()
+
+
+def _valid(key, value):
+    # 0 and 1 compare equal to False and True; only real booleans are accepted.
+    return type(value) is type(DEFAULTS[key]) and value in CHOICES[key]
 
 
 def config_file():
@@ -21,8 +27,8 @@ def get_persisted():
         try:
             data = json.loads(config_file().read_text(encoding="ascii"))
             if isinstance(data, dict):
-                for key, values in CHOICES.items():
-                    if data.get(key) in values:
+                for key in CHOICES:
+                    if _valid(key, data.get(key)):
                         result[key] = data[key]
         except (OSError, ValueError):
             pass
@@ -39,9 +45,9 @@ def get_settings():
 
 def save_settings(data):
     if not isinstance(data, dict) or not data or set(data) - set(CHOICES):
-        raise ValueError("Supply read_mode and/or gap_treatment")
+        raise ValueError("Supply read_mode, gap_treatment and/or autoplay")
     for key, value in data.items():
-        if value not in CHOICES[key]:
+        if not _valid(key, value):
             raise ValueError(f"{key} must be one of {CHOICES[key]}")
     with _lock:
         settings = {**get_persisted(), **data}

@@ -66,6 +66,7 @@ avahi-daemon  ->  cdpcore.local  (mDNS hostname + HTTP service announcement)
 - Bit-perfect healthy CD playback; damaged samples receive interpolation and gap concealment
 - CDDA reader -> mpv raw PCM -> ALSA -> USB DAC pipeline
 - Continuous or recovery read policy; mirror or silence gap treatment
+- Optional playback on disc insertion (off by default)
 - Quiet burst reads at the drive's minimum supported speed
 - Real-time Web UI (WebSocket)
 - Automatic metadata + cover art lookup
@@ -202,6 +203,16 @@ segment start:
 - C2-flagged samples are interpolated linearly per channel. Drives rejecting
   C2 fall back to PCM-only READ CD, showing **Not available** for C2 counters.
 
+- **Play on insertion** (default off): an inserted disc starts at track 1 once its
+  table of contents is read, without waiting for titles or cover art. It acts
+  once per insertion, with the same checks as Play. A disc already inside when the
+  device powers on or the backend restarts does not start by itself.
+
+When a segment ends before its time, the backend log records the failing side
+(`cause=drive`, `audio_output` or `unknown`), the position, the reader counters,
+mpv's exit code and its last messages. If the audio output failed, the listening
+page shows DAC ERROR.
+
 The system page shows active mode, frames muted and frames with C2-interpolated
 samples. The listening page shows READ ERR n next to PLAYING only when this
 segment has muted frames; selecting a new segment clears the count.
@@ -280,7 +291,7 @@ A separate administrative surface at `http://cdpcore.local:8000/system` provides
 - **Services** - cdpcore-backend and cdpcore-extension status and PID
 - **Roon Bridge / Extension** - service status, PID, settings, and extension actions
 - **Admin Settings** - admin PIN change and auth-mode change (`PIN` or explicit `LAN-Trust`)
-- **Advanced playback** - read mode (continuous / recovery), gap treatment (mirror / silence) and live
+- **Advanced playback** - play on insertion, read mode (continuous / recovery), gap treatment (mirror / silence) and live
   counters of concealed and C2-interpolated frames (collapsed by default)
 - **Audio** - current audio device state (USB DAC / Multiple DACs / No USB DAC / Audio device missing) with the selected DAC name, updated automatically. When several USB DACs are connected, choose and save a preferred output using the admin PIN
 - **Updates** - operator-initiated update checks and release updates from the latest tagged GitHub Release
@@ -661,8 +672,8 @@ CDPcore exposes a REST API and WebSocket interface, enabling integration with ex
 | GET | `/system/audio` | Devices with selected flags, audio_state, preferred output and selectable (more than one USB DAC) - admin-gated |
 | POST | `/system/audio/select` | Persist and apply a present USB output using JSON {"card_id":"E50"}; next playback start - admin-gated |
 | POST | `/system/audio/forget` | Clear the preferred output and reapply selection policy; keep a present current USB output - admin-gated |
-| GET | `/system/playback/config` | Persisted read mode and gap treatment, plus effective read mode - admin-gated |
-| POST | `/system/playback/config` | Save read_mode (continuous/recovery) and/or gap_treatment (mirror/silence); next segment - admin-gated |
+| GET | `/system/playback/config` | Persisted read mode, gap treatment and autoplay, plus effective read mode - admin-gated |
+| POST | `/system/playback/config` | Save read_mode (continuous/recovery), gap_treatment (mirror/silence) and/or autoplay (true/false); next segment or insertion - admin-gated |
 | GET | `/system/playback/status` | Live muted/C2 frame counters, C2 availability and active mode - admin-gated |
 | GET | `/system/logs` | Last N lines of the backend service journal (`?n=150`) - admin-gated |
 | POST | `/system/action` | Execute system action (`restart_backend`, `restart_extension`, `restart_all`, `reboot`, `poweroff`, `roon_bridge_start`, `roon_bridge_stop`, `roon_bridge_restart`, `roon_bridge_enable`, `roon_bridge_disable`) - admin-gated |
@@ -713,7 +724,7 @@ CDPcore exposes a REST API and WebSocket interface, enabling integration with ex
 - `loading` - `true` while metadata is being fetched (VFD shows READING)
 - `buffering` - `true` while mpv is spinning up before first audio output (VFD shows STARTING)
 - `alsa_device` - currently selected ALSA device id used by the next playback start
-- `error` - `null`, or `drive_stalled` when the last play attempt failed because the optical drive stopped answering during bounded CDDA reads (the status line shows DRIVE ERROR; state returns to `loaded`, cleared on the next play attempt or disc change)
+- `error` - `null`; `audio_output` when playback ended because the audio output failed (the status line shows DAC ERROR); or `drive_stalled` when the last play attempt failed because the optical drive stopped answering during bounded CDDA reads (the status line shows DRIVE ERROR; state returns to `loaded`, cleared on the next play attempt or disc change)
 - `audio_state` - one of `usb_single`, `usb_multiple`, `no_usb`, `device_missing`, `default`. `/play` and `/play/{n}` return HTTP 409 when the state is `device_missing`, `no_usb`, or `usb_multiple` without a present USB selection (`audio_device_ambiguous`). With several USB DACs, the stored preference is matched by usb_id + card_id, then card_id alone; otherwise a present current USB output is kept. Choose on the system page if no valid selection remains. The appliance requires a valid USB DAC for playback; there is no fallback to the Pi internal audio output
 
 ---

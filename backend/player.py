@@ -1,5 +1,6 @@
 """CDDA segments streamed into mpv's raw PCM stdin; control through JSON IPC."""
 import atexit
+import collections
 import json
 import logging
 import os
@@ -46,6 +47,8 @@ class CDPlayer:
         self._cleanup_done.set()
         self._mode, self._gap_treatment = "continuous", "mirror"
         self._disc_c2 = None
+        self._stop_cause = None
+        self._mpv_log = collections.deque(maxlen=20)
 
     def set_on_track_end(self, callback):
         self._on_track_end = callback
@@ -95,6 +98,7 @@ class CDPlayer:
                 self._current_track, self._total_tracks = track_number, total_tracks
                 self._paused, self._starting, self._cold_start_pending = False, True, True
                 self._startup_error, self._last_pos = None, None
+                self._stop_cause = None
                 self._track_start, self._track_elapsed = time.monotonic(), 0.0
                 self._segment_started = self._track_start
             threading.Thread(target=self._start_segment, args=(generation, cdrom_device, alsa_device),
@@ -274,6 +278,7 @@ class CDPlayer:
                     "c2_frames": stats.get("c2_frames", 0),
                     "c2_available": reader.c2_available if reader else None,
                     "read_mode": self._mode, "gap_treatment": self._gap_treatment,
+                    "stop_cause": self._stop_cause,
                     "error": "drive_stalled" if isinstance(self._startup_error, DriveStallError) else None}
 
     def _mpv_running(self):
@@ -289,9 +294,26 @@ class CDPlayer:
         cmd = ["mpv", "--no-video", "--ao=alsa", f"--audio-device=alsa/{_aplay_device(alsa_device)}",
                "--demuxer=rawaudio", "--demuxer-rawaudio-format=s16le", "--demuxer-rawaudio-rate=44100",
                "--demuxer-rawaudio-channels=2", "--demuxer-max-bytes=352800", "--demuxer-max-back-bytes=0",
-               "--cache=yes", "--cache-secs=1", f"--input-ipc-server={_IPC_SOCK}", "--really-quiet", "-"]
-        return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, bufsize=0)
+               "--cache=yes", "--cache-secs=1", f"--input-ipc-server={_IPC_SOCK}",
+               "--quiet", "--msg-level=all=warn", "-"]
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, bufsize=0)
+        lines = self._mpv_log = collections.deque(maxlen=20)
+        threading.Thread(target=self._drain_mpv_log, args=(proc.stdout, lines),
+                         daemon=True, name="mpv-log").start()
+        return proc
+
+    @staticmethod
+    def _drain_mpv_log(stream, lines):
+        """Keep mpv's last warnings. Always drained, so mpv never blocks on a full pipe."""
+        try:
+            with stream:
+                while chunk := stream.readline(4096):
+                    text = chunk.decode("utf-8", "replace").strip()
+                    if text:
+                        lines.append(text[:300])
+        except (OSError, ValueError):
+            pass
 
     def _stop_mpv(self):
         with self._lock:
@@ -373,11 +395,43 @@ class CDPlayer:
                 if reader.finished.is_set() and writer.frames_written == sum(s.end_lba - s.start_lba for s in plan):
                     self._finish_segment(generation, last=plan[-1].track)
                 else:
-                    self._finish_segment(generation)
+                    self._finish_segment(generation, eof=bool(eof))
                 return
             time.sleep(0.2)
 
-    def _finish_segment(self, generation, last=None):
+    def _diagnose_stop(self, eof=False):
+        """Log why a segment ended early and return the failing side.
+
+        A reader error is the drive's. mpv exiting by itself with a healthy
+        reader is the audio output's. Anything else stays "unknown".
+        """
+        with self._lock:
+            reader, proc, writer = self._reader, self._mpv_proc, self._writer
+            plan, position, track = list(self._plan), self._last_pos, self._current_track
+            lines = self._mpv_log
+        error = reader.error if reader else None
+        code = proc.poll() if proc else None
+        if error:
+            cause = "drive"
+        elif code is not None and not eof:
+            cause = "audio_output"
+        else:
+            cause = "unknown"
+        if cause == "audio_output":
+            time.sleep(0.1)  # let the log thread collect mpv's last lines
+        stats = reader.snapshot() if reader else {}
+        logger.error(
+            "Playback ended early: cause=%s track=%s position=%s mpv_exit=%s eof=%s reader_error=%r "
+            "reader_finished=%s writer_error=%r frames=%s/%s reads=%s failures=%s muted=%s mpv_log=%s",
+            cause, track, "none" if position is None else f"{float(position):.1f}s",
+            "running" if code is None else code, eof, error,
+            reader.finished.is_set() if reader else None, getattr(writer, "error", None),
+            getattr(writer, "frames_written", 0), sum(s.end_lba - s.start_lba for s in plan),
+            stats.get("reads"), stats.get("failures"), stats.get("unreadable_frames"),
+            " | ".join(list(lines)) or "empty")
+        return cause
+
+    def _finish_segment(self, generation, last=None, eof=False):
         # Serialize the final generation check and callback with new starts.
         # Callbacks may stop the player themselves, hence the reentrant lock.
         with self._start_lock:
@@ -388,7 +442,9 @@ class CDPlayer:
                 self._stop_mpv()
                 if self._on_track_end:
                     self._on_track_end(last)
-            elif self._on_disc_error:
+                return
+            self._stop_cause = self._diagnose_stop(eof)
+            if self._on_disc_error:
                 self._on_disc_error()
             else:
                 self._stop_mpv()
@@ -399,6 +455,8 @@ class CDPlayer:
                 if generation != self._mpv_generation:
                     return
             logger.error("Drive stalled: reader stopped answering; tearing segment down")
+            self._diagnose_stop()
+            self._stop_cause = "drive"
             self._stop_mpv()
             self._startup_error = DriveStallError("drive_stalled")
             if self._on_disc_error:

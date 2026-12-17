@@ -1086,12 +1086,15 @@ function updateVfd(s) {
   // down and went back to LOADED with error=drive_stalled. Show it instead
   // of a plain READY so the operator knows the drive needs attention.
   const driveErr = (s.error === 'drive_stalled' && s.state === 'loaded');
+  // Playback ended because the audio output failed, not the disc.
+  const audioErr = (s.error === 'audio_output' && s.state === 'loaded');
   document.getElementById('vfd-label').textContent =
     s.loading    ? 'READING'  :
     s.buffering  ? 'STARTING' :
     driveErr     ? 'DRIVE ERROR' :
     (noDac && s.state === 'loaded') ? 'NO DAC' :
     (pickDac && s.state === 'loaded') ? 'SELECT DAC' :
+    audioErr     ? 'DAC ERROR' :
     (labels[s.state] || s.state.toUpperCase());
   if (s.loading || s.buffering) pulse.className = 'vfd-pulse playing';
 
@@ -1124,6 +1127,8 @@ async function applyState(s) {
     const discChanged  = s.disc_id       !== state.disc_id;
     if (discChanged) { coverUrl = null; coverLoaded = false; }
     const trackChanged = s.track_number  !== state.track_number;
+    // Titles can arrive after playback has started (autoplay).
+    const metaChanged  = s.album !== state.album || s.artist !== state.artist;
     state = s;
 
     const playing  = s.state === 'playing';
@@ -1176,7 +1181,7 @@ async function applyState(s) {
     document.getElementById('btn-stop').disabled = !active;
 
     /* Tracks + dots */
-    if (discChanged || tracks.length === 0) {
+    if (discChanged || metaChanged || tracks.length === 0) {
       await fetchTracks();
       renderDots(s.track_number, s.tracks_total);
       renderTracklist();

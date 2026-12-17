@@ -467,6 +467,13 @@ html.light .card-title { background: #d0ccc4; }
     <details class="card" id="advanced-playback">
       <summary class="card-title" style="cursor:pointer">Advanced playback</summary>
       <div class="row">
+        <label class="row-label" for="playback-autoplay">Play on insertion</label>
+        <select class="btn-action" id="playback-autoplay">
+          <option value="off">Off</option>
+          <option value="on">On</option>
+        </select>
+      </div>
+      <div class="row">
         <label class="row-label" for="playback-mode">Read mode</label>
         <select class="btn-action" id="playback-mode">
           <option value="continuous">Continuous</option>
@@ -487,6 +494,7 @@ html.light .card-title { background: #d0ccc4; }
         Continuous keeps music moving. Recovery waits to recover more audio.
         Mirror fills short gaps with preceding audio played backwards; silence mutes them.
         Changes apply at the next track selection or playback start.
+        Play on insertion starts a disc when you insert it, never one already inside at power-on.
       </p>
       <div class="actions">
         <button class="btn-action full" id="playback-save" onclick="savePlayback()">Save playback settings</button>
@@ -825,6 +833,7 @@ async function loadPlayback() {
     const d = await r.json();
     document.getElementById('playback-mode').value = d.read_mode;
     document.getElementById('playback-gap').value = d.gap_treatment;
+    document.getElementById('playback-autoplay').value = d.autoplay ? 'on' : 'off';
     if (d.effective_read_mode !== d.read_mode)
       document.getElementById('playback-message').textContent = 'Read mode is overridden for this session.';
   } catch (e) {
@@ -841,7 +850,8 @@ async function savePlayback() {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
         read_mode: document.getElementById('playback-mode').value,
-        gap_treatment: document.getElementById('playback-gap').value
+        gap_treatment: document.getElementById('playback-gap').value,
+        autoplay: document.getElementById('playback-autoplay').value === 'on'
       })
     });
     if (!r.ok) throw new Error('Could not save playback settings');

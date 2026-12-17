@@ -1,0 +1,178 @@
+"""Autoplay runs once per real insertion, through the checks of /play."""
+import asyncio
+import os
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+from fastapi import HTTPException
+
+import cd_reader
+import main
+import metadata
+import playback_config
+import player
+from state import CDState, TrackInfo, get_state
+
+TOC = [(1, 200), (2, 180)]
+ALBUM = {"album": "Album", "artist": "Artist", "cover_url": None,
+         "tracks": [{"number": 1, "title": "First", "duration": 200},
+                    {"number": 2, "title": "Second", "duration": 180}]}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        state = get_state()
+        saved = state.__dict__.copy()
+        self.addCleanup(lambda: state.__dict__.update(saved))
+        state.reset()
+        self.state = state
+        self.patch(mock.patch.dict(os.environ, {"CDPCORE_CONFIG_DIR": directory.name}))
+        self.patch(mock.patch.object(cd_reader, "read_disc_full", return_value=("disc-1", TOC, None)))
+        self.patch(mock.patch.object(player, "prepare_disc", return_value=True))
+        self.lookup = self.patch(mock.patch.object(metadata, "lookup_disc", return_value=ALBUM))
+
+    def patch(self, patcher):
+        value = patcher.start()
+        self.addCleanup(patcher.stop)
+        return value
+
+
+class MetadataAutoplayTests(Base):
+    def load(self, autoplay):
+        self.state.state = CDState.LOADED
+        asyncio.run(main._load_disc_metadata(autoplay=autoplay))
+
+    def test_starts_before_metadata_arrives_and_titles_follow(self):
+        started = threading.Event()
+
+        def play():
+            self.assertEqual([t.title for t in self.state.tracks], ["Track 1", "Track 2"])
+            self.assertFalse(self.state.loading)
+            self.state.state, self.state.track_number = CDState.PLAYING, 1
+            self.state.track_title = "Track 1"
+            started.set()
+
+        def lookup(disc_id):
+            self.assertTrue(started.wait(5), "playback must not wait for the lookup")
+            return ALBUM
+
+        self.lookup.side_effect = lookup
+        with mock.patch.object(main, "play_from_start", side_effect=play) as start:
+            self.load(True)
+        start.assert_called_once_with()
+        self.assertEqual(self.state.state, CDState.PLAYING)
+        self.assertEqual(self.state.track_title, "First")
+        self.assertEqual(self.state.album, "Album")
+
+    def test_off_or_empty_toc_does_not_start(self):
+        with mock.patch.object(main, "play_from_start") as start:
+            self.load(False)
+            with mock.patch.object(cd_reader, "read_disc_full", return_value=(None, [], None)):
+                self.load(True)
+        start.assert_not_called()
+
+    def test_refusal_leaves_the_disc_loaded(self):
+        refusal = HTTPException(status_code=409, detail="audio_no_usb_dac")
+        with mock.patch.object(main, "play_from_start", side_effect=refusal) as start, \
+             self.assertLogs(main.logger, "WARNING") as logs:
+            self.load(True)
+        start.assert_called_once_with()
+        self.assertIn("audio_no_usb_dac", logs.output[0])
+        self.assertEqual(self.state.state, CDState.LOADED)
+
+    def test_does_not_override_the_user(self):
+        for current in (CDState.PLAYING, CDState.PAUSED, CDState.IDLE):
+            self.state.state = current
+            with mock.patch.object(main, "play_from_start") as start:
+                main._autoplay()
+            start.assert_not_called()
+
+    def test_late_metadata_is_discarded_after_removal(self):
+        def lookup(disc_id):
+            self.state.reset()
+            return ALBUM
+
+        self.lookup.side_effect = lookup
+        self.load(False)
+        self.assertEqual(self.state.state, CDState.IDLE)
+        self.assertIsNone(self.state.album)
+        self.assertEqual(self.state.tracks, [])
+
+
+class MonitorAutoplayTests(Base):
+    """Drive the real monitor loop with a scripted drive status."""
+
+    def run_monitor(self, statuses, enabled=True):
+        playback_config.save_settings({"autoplay": enabled})
+        calls = []
+        if callable(statuses):
+            status = statuses
+        else:
+            script = list(statuses)
+
+            def status():
+                return script.pop(0) if len(script) > 1 else script[0]
+
+        async def load(autoplay=False):
+            calls.append(autoplay)
+            self.state.disc_id = "disc-1"
+            self.state.tracks = [TrackInfo(1, "Track 1", 200)]
+
+        real_sleep = asyncio.sleep
+        budget = 60
+
+        async def sleep(_):
+            nonlocal budget
+            budget -= 1
+            if budget <= 0:
+                raise asyncio.CancelledError
+            await real_sleep(0)
+
+        with mock.patch.object(cd_reader, "raw_drive_status", side_effect=status), \
+             mock.patch.object(cd_reader, "disc_media_present", side_effect=lambda: status() not in (1, 2)), \
+             mock.patch.object(cd_reader, "read_disc_id", return_value="disc-1"), \
+             mock.patch.object(cd_reader, "set_drive_speed", return_value=True), \
+             mock.patch.object(cd_reader, "measure_read_speed", return_value=4.0), \
+             mock.patch.object(player, "cold_start_pending", return_value=False), \
+             mock.patch.object(player, "drive_busy", return_value=False), \
+             mock.patch.object(main, "_refresh_audio_devices"), \
+             mock.patch.object(main, "_load_disc_metadata", side_effect=load), \
+             mock.patch.object(main.asyncio, "sleep", side_effect=sleep):
+            with self.assertRaises(asyncio.CancelledError):
+                asyncio.run(main._disc_monitor())
+        return calls
+
+    def test_disc_already_inside_at_startup_does_not_start(self):
+        self.assertEqual(self.run_monitor([4]), [False])
+
+    def test_spin_up_at_startup_is_not_an_insertion(self):
+        self.assertEqual(self.run_monitor([3, 3, 4]), [False])
+
+    def test_insertion_starts_once(self):
+        self.assertEqual(self.run_monitor([1, 1, 3, 4]), [True])
+
+    def test_second_insertion_starts_again(self):
+        self.assertEqual(self.run_monitor([4, 4, 2, 2, 4]), [False, True])
+
+    def test_setting_off(self):
+        self.assertEqual(self.run_monitor([1, 4], enabled=False), [False])
+
+    def test_redetection_after_an_error_is_not_an_insertion(self):
+        seen = []
+
+        def status():
+            # The disc never leaves; an error path resets the state once.
+            if self.state.state == CDState.LOADED and not seen:
+                seen.append(True)
+                self.state.reset()
+            return 4
+
+        self.assertEqual(self.run_monitor(status), [False, False])
+
+
+if __name__ == "__main__":
+    unittest.main()

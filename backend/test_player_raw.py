@@ -16,6 +16,7 @@ class FakeProc:
     pid = 4242
     def __init__(self):
         self.stdin = io.BytesIO()
+        self.stdout = io.BytesIO()
         self.terminated = False
     def poll(self):
         return 0 if self.terminated else None
@@ -331,9 +332,11 @@ class PlaybackConfigTests(unittest.TestCase):
 
     def test_defaults_persistence_and_environment_override(self):
         import playback_config as cfg
-        self.assertEqual(cfg.get_settings(), {"read_mode": "continuous", "gap_treatment": "mirror"})
+        self.assertEqual(cfg.get_settings(), {"read_mode": "continuous", "gap_treatment": "mirror",
+                                              "autoplay": False})
         cfg.save_settings({"read_mode": "recovery", "gap_treatment": "silence"})
-        self.assertEqual(cfg.get_settings(), {"read_mode": "recovery", "gap_treatment": "silence"})
+        self.assertEqual(cfg.get_settings(), {"read_mode": "recovery", "gap_treatment": "silence",
+                                              "autoplay": False})
         self.assertEqual(cfg.config_file().name, "playback.conf")
         with mock.patch.dict(os.environ, {"CDPCORE_READ_MODE": "continuous"}):
             self.assertEqual(cfg.get_settings()["read_mode"], "continuous")
@@ -345,7 +348,8 @@ class PlaybackConfigTests(unittest.TestCase):
         import playback_config as cfg
         cfg.save_settings({"read_mode": "recovery"})
         original = cfg.config_file().read_bytes()
-        for body in ({}, {"read_mode": "bad"}, {"gap_treatment": None}, {"unknown": "x"}, []):
+        for body in ({}, {"read_mode": "bad"}, {"gap_treatment": None}, {"unknown": "x"}, [],
+                     {"autoplay": "on"}, {"autoplay": 1}, {"autoplay": None}):
             with self.assertRaises(ValueError):
                 cfg.save_settings(body)
             self.assertEqual(cfg.config_file().read_bytes(), original)
@@ -356,7 +360,8 @@ class PlaybackConfigTests(unittest.TestCase):
         cfg.config_file().write_text("bad json", encoding="ascii")
         self.assertEqual(cfg.get_settings(), cfg.DEFAULTS)
         cfg.config_file().write_text('{"read_mode": "bad", "gap_treatment": "silence"}', encoding="ascii")
-        self.assertEqual(cfg.get_settings(), {"read_mode": "continuous", "gap_treatment": "silence"})
+        self.assertEqual(cfg.get_settings(), {"read_mode": "continuous", "gap_treatment": "silence",
+                                              "autoplay": False})
 
     def test_next_segment_applies_settings_current_segment_keeps_policy(self):
         import playback_config as cfg
