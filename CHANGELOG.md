@@ -20,8 +20,9 @@ Deployed appliances track tagged releases, not the `main` branch HEAD.
 
 - **Play on insertion**, off by default, in Advanced playback on the system page.
   An inserted disc starts at track 1 as soon as its table of contents is read;
-  titles and cover art follow. A disc already inside at power-on or after a
-  backend restart does not start by itself.
+  titles and cover art follow. A disc already inside at power-on, after a
+  backend restart or after the drive is reconnected (USB or power glitch) does
+  not start by itself.
 - When playback ends early, the backend log records which side failed (drive or
   audio output), the position, the reader counters and mpv's last messages.
 - The listening page shows `DAC ERROR`, and the Roon extension reports it, when

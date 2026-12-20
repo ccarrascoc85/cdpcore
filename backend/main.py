@@ -454,6 +454,16 @@ async def shutdown():
 # Auto-advance callback (called from player monitor thread when track ends)
 # ---------------------------------------------------------------------------
 
+# How long a drive must have been attached and watched before an empty reading
+# from it arms play on insertion. The reference drives identify a disc 10-16 s
+# after they are attached.
+AUTOPLAY_DRIVE_SETTLE_SECONDS = 30.0
+
+
+def _monotonic() -> float:
+    return time.monotonic()
+
+
 async def _disc_monitor():
     """
     Background task: polls the optical drive to detect disc changes.
@@ -474,6 +484,16 @@ async def _disc_monitor():
     # load. A disc already inside at startup, or one detected again after a read
     # error, never starts by itself.
     seen_empty = False
+    # A drive that has just been attached (power-on, USB or power glitch, replug)
+    # can report "no disc" for some seconds with a disc inside, and a drive being
+    # detached does the same on its way out. Neither is an insertion: an empty
+    # reading only counts once the same drive has been watched for a while, and
+    # is forgotten if the drive turns out to have been re-attached.
+    drive_token: Optional[str] = None
+    drive_since = _monotonic()
+
+    def empty_counts() -> bool:
+        return _monotonic() - drive_since >= AUTOPLAY_DRIVE_SETTLE_SECONDS
     pending_read: Optional[asyncio.Future] = None
     pending_read_started: Optional[float] = None
     pending_read_timeout_logged = False
@@ -482,6 +502,10 @@ async def _disc_monitor():
     while True:
         try:
             state = get_state()
+
+            token = cd_reader.drive_instance()
+            if token != drive_token:
+                drive_token, drive_since, seen_empty = token, _monotonic(), False
 
             # Resync: a disc-error (stall watchdog), /eject, or /cd/ejected can
             # reset the state to IDLE without this loop knowing. Clear last_id so
@@ -530,7 +554,7 @@ async def _disc_monitor():
                     continue
                 if not present:
                     logger.info("Disc removed (ioctl)")
-                    seen_empty = True
+                    seen_empty = empty_counts()
                     # Reset state and broadcast before stopping mpv — player.stop()
                     # blocks up to 3 s waiting for the process; doing it in an
                     # executor keeps the event loop (and WS broadcast) responsive.
@@ -570,7 +594,7 @@ async def _disc_monitor():
                     await asyncio.sleep(2)
                     continue
                 elif drv in (1, 2): # CDS_NO_DISC / CDS_TRAY_OPEN — confirmed empty
-                    seen_empty = True
+                    seen_empty = seen_empty or empty_counts()
                     await asyncio.sleep(5)
                     continue
                 # drv == 4 (CDS_DISC_OK) or 0 (unknown) → proceed to read_disc_id()

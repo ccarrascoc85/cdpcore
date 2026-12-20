@@ -67,6 +67,22 @@ def disc_media_present(device: str = CDROM_DEVICE) -> bool:
         return True  # assume present on error
 
 
+def drive_instance(device: str = CDROM_DEVICE) -> Optional[str]:
+    """
+    Identity of the attached drive, or None when there is none.
+
+    It changes every time the drive is detached and attached again (USB or
+    power glitch, replug): the kernel creates the block device anew. No command
+    is sent to the drive.
+    """
+    try:
+        name = os.path.basename(os.path.realpath(device))
+        node = os.stat(f"/sys/block/{name}")
+        return f"{name}:{node.st_ino}:{node.st_ctime_ns}"
+    except OSError:
+        return None
+
+
 def raw_drive_status(device: str = CDROM_DEVICE) -> int:
     """
     Return the raw CDROM_DRIVE_STATUS ioctl value, or 0 on error.

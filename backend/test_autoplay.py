@@ -106,9 +106,11 @@ class MetadataAutoplayTests(Base):
 class MonitorAutoplayTests(Base):
     """Drive the real monitor loop with a scripted drive status."""
 
-    def run_monitor(self, statuses, enabled=True):
+    def run_monitor(self, statuses, enabled=True, settle=0.0, token=lambda: "drive-1", budget=60):
+        """Sleeps are not waited for; they only advance the clock the monitor sees."""
         playback_config.save_settings({"autoplay": enabled})
         calls = []
+        clock = [0.0]
         if callable(statuses):
             status = statuses
         else:
@@ -123,18 +125,21 @@ class MonitorAutoplayTests(Base):
             self.state.tracks = [TrackInfo(1, "Track 1", 200)]
 
         real_sleep = asyncio.sleep
-        budget = 60
 
-        async def sleep(_):
+        async def sleep(seconds):
             nonlocal budget
             budget -= 1
             if budget <= 0:
                 raise asyncio.CancelledError
+            clock[0] += seconds
             await real_sleep(0)
 
         with mock.patch.object(cd_reader, "raw_drive_status", side_effect=status), \
              mock.patch.object(cd_reader, "disc_media_present", side_effect=lambda: status() not in (1, 2)), \
              mock.patch.object(cd_reader, "read_disc_id", return_value="disc-1"), \
+             mock.patch.object(cd_reader, "drive_instance", side_effect=token), \
+             mock.patch.object(main, "_monotonic", side_effect=lambda: clock[0]), \
+             mock.patch.object(main, "AUTOPLAY_DRIVE_SETTLE_SECONDS", settle), \
              mock.patch.object(cd_reader, "set_drive_speed", return_value=True), \
              mock.patch.object(cd_reader, "measure_read_speed", return_value=4.0), \
              mock.patch.object(player, "cold_start_pending", return_value=False), \
@@ -172,6 +177,47 @@ class MonitorAutoplayTests(Base):
             return 4
 
         self.assertEqual(self.run_monitor(status), [False, False])
+
+    def test_empty_reading_from_a_drive_just_attached_is_not_an_insertion(self):
+        # Power-on with a disc inside: the drive says "no disc" until it has identified it.
+        self.assertEqual(self.run_monitor([1, 1, 3, 4], settle=30.0), [False])
+
+    def test_insertion_into_a_drive_that_has_settled_starts(self):
+        self.assertEqual(self.run_monitor([1] * 8 + [3, 4], settle=30.0), [True])
+
+    def test_reattached_drive_with_the_disc_inside_does_not_start(self):
+        # USB or power glitch: the drive reports no disc on its way out, comes back
+        # as a new device and needs a few polls to find the disc that never left.
+        phase = {"name": "loaded", "polls": 0}
+
+        def status():
+            if phase["name"] == "loaded":
+                phase["polls"] += 1
+                if phase["polls"] > 80:             # 40 s of a quietly loaded disc
+                    phase["name"] = "detached"
+                    return 1                        # reading taken from the dying device
+                return 4
+            if phase["name"] == "detached":
+                phase["name"] = "back"
+                return 1
+            return 4
+
+        def token():
+            return "drive-1" if phase["name"] == "loaded" else "drive-2"
+
+        calls = self.run_monitor(status, settle=30.0, token=token, budget=200)
+        self.assertEqual(calls, [False, False])
+
+    def test_real_removal_and_insertion_on_the_same_drive_starts(self):
+        phase = {"polls": 0}
+
+        def status():
+            phase["polls"] += 1
+            if phase["polls"] <= 80:
+                return 4
+            return 2 if phase["polls"] <= 83 else 4     # tray open, then the new disc
+
+        self.assertEqual(self.run_monitor(status, settle=30.0, budget=200), [False, True])
 
 
 if __name__ == "__main__":
