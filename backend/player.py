@@ -407,11 +407,12 @@ class CDPlayer:
                 return
             time.sleep(0.2)
 
-    def _diagnose_stop(self, eof=False):
+    def _diagnose_stop(self, eof=False, cause=None):
         """Log why a segment ended early and return the failing side.
 
         A reader error is the drive's. mpv exiting by itself with a healthy
-        reader is the audio output's. Anything else stays "unknown".
+        reader is the audio output's. Anything else stays "unknown", unless
+        the caller already knows the cause.
         """
         with self._lock:
             reader, proc, writer = self._reader, self._mpv_proc, self._writer
@@ -419,7 +420,9 @@ class CDPlayer:
             lines = self._mpv_log
         error = reader.error if reader else None
         code = proc.poll() if proc else None
-        if error:
+        if cause:
+            pass
+        elif error:
             cause = "drive"
         elif code is not None and not eof:
             cause = "audio_output"
@@ -463,8 +466,7 @@ class CDPlayer:
                 if generation != self._mpv_generation:
                     return
             logger.error("Drive stalled: reader stopped answering; tearing segment down")
-            self._diagnose_stop()
-            self._stop_cause = "drive"
+            self._stop_cause = self._diagnose_stop(cause="drive")
             self._stop_mpv()
             self._startup_error = DriveStallError("drive_stalled")
             if self._on_disc_error:

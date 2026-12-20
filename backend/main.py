@@ -741,17 +741,21 @@ def _on_disc_error():
 
 def _on_track_end(finished_track: int):
     """
-    Called by player when a track ends.
+    Called by the player when a track ends.
 
-    mpv advances through tracks automatically, so for mid-disc track changes
-    we only update state (no player.play() call — mpv is already playing the
-    next track).  For end-of-disc we set state back to LOADED.
+    Mid-disc the segment keeps playing, so only the state moves on to the next
+    track. At the end of the disc the player has already stopped by the time
+    this runs.
+
+    The state itself is not a reliable guide here: a status poll that sees the
+    stopped player first has already moved PLAYING to LOADED, and the end of the
+    disc must still be recorded.
     """
     state = get_state()
-    if state.state != CDState.PLAYING:
-        return
+    if state.state == CDState.IDLE:
+        return                      # disc removed or ejected meanwhile
     ps = player.get_player_status()
-    if ps.get("state") == "play":
+    if ps.get("state") != "stop":
         next_num = int(ps.get("song", 0)) + 1
         logger.info(f"Track {finished_track} ended -> now on track {next_num}")
         state.track_number = next_num
@@ -803,10 +807,22 @@ def get_tracks():
 
 def _sync_player_status(state: CDPlayerState):
     """Sync elapsed time and state from the subprocess player."""
-    if state.state not in (CDState.PLAYING, CDState.PAUSED):
+    if state.state == CDState.IDLE:
         return
 
     ps = player.get_player_status()
+    if state.state == CDState.LOADED:
+        if ps.get("state", "stop") == "stop":
+            return
+        # The player is running although the state says stopped: a status poll
+        # or the end-of-disc callback landed between the two steps of a
+        # transport command and moved the state back. The player is the truth.
+        number = int(ps.get("song", 0)) + 1
+        if number != state.track_number:
+            state.track_number = number
+            track = next((t for t in state.tracks if t.number == number), None)
+            state.track_title = track.title if track else f"Track {number}"
+        state.state = CDState.PLAYING   # refined to PAUSED below
     state.read_errors = int(ps.get("read_errors", 0))
     state.c2_frames = int(ps.get("c2_frames", 0))
     state.c2_available = ps.get("c2_available")
@@ -1033,6 +1049,8 @@ def _autoplay():
         logger.info("Autoplay: disc started")
     except HTTPException as exc:
         logger.warning("Autoplay: not started (%s)", exc.detail)
+    except Exception:
+        logger.exception("Autoplay: failed")
 
 
 async def _load_disc_metadata(autoplay: bool = False):

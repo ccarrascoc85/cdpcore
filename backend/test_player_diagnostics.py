@@ -43,6 +43,17 @@ class StopCauseTests(unittest.TestCase):
     def test_eof_with_missing_frames_is_unknown(self):
         self.assertEqual(self.finish(eof=True)[0], ["unknown"])
 
+    def test_stall_is_logged_as_the_drive_even_without_a_reader_error(self):
+        with ExitStack() as stack:
+            p, _, _, _ = fake_player(stack)
+            causes = []
+            p.set_on_disc_error(lambda: causes.append(p.get_status()["stop_cause"]))
+            p.play(2, 12)
+            with self.assertLogs(player.logger, "ERROR") as logs:
+                p._report_stall(p._mpv_generation)
+            self.assertEqual(causes, ["drive"])
+            self.assertIn("cause=drive", logs.output[1])
+
     def test_natural_end_is_not_diagnosed_and_play_clears_the_cause(self):
         with ExitStack() as stack:
             p, _, _, _ = fake_player(stack)

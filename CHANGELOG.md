@@ -34,6 +34,14 @@ Deployed appliances track tagged releases, not the `main` branch HEAD.
   PLAYING in silence until Stop was pressed. Playback now stops and the status
   line shows `NO DAC`.
 - Album data that arrives after the disc was removed is discarded.
+- After the last track, the display could keep the last track number and title
+  instead of clearing them, when a status poll noticed the end of the disc
+  before the player reported it (#1).
+- A status poll landing in the instant between two playback segments (track
+  skip, or Play pressed right at the end of a disc) could leave the display on
+  `READY` while the music played. The display now follows the player.
+- Pausing in the instant a track boundary was crossed was taken for the end of
+  the disc.
 
 ## [1.6.0] - 2026-10-22
 
