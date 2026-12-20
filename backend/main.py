@@ -322,6 +322,19 @@ def _refresh_audio_devices(reason: str = "manual", *, select_card_id: str | None
         logger.info(f"[audio] snapshot: {snapshot} (reason={reason})")
         _schedule_broadcast()
 
+    # mpv does not exit when its output device disappears: it stays "playing",
+    # silent, and the reader stalls behind it. Stop the segment ourselves.
+    output = player.active_output()
+    if output and output not in device_ids:
+        logger.error("Audio output %s disappeared during playback; playback stopped", output)
+        player.stop()
+        state.state = CDState.LOADED if state.disc_id else CDState.IDLE
+        state.elapsed = 0
+        state.buffering = False
+        state.track_number = 0
+        state.track_title = None
+        _schedule_broadcast()
+
     return snapshot
 
 

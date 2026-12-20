@@ -30,6 +30,9 @@ Deployed appliances track tagged releases, not the `main` branch HEAD.
 
 ### Fixed
 
+- Switching off or unplugging the DAC during playback left the player showing
+  PLAYING in silence until Stop was pressed. Playback now stops and the status
+  line shows `NO DAC`.
 - Album data that arrives after the disc was removed is discarded.
 
 ## [1.6.0] - 2026-10-22

@@ -211,7 +211,8 @@ segment start:
 When a segment ends before its time, the backend log records the failing side
 (`cause=drive`, `audio_output` or `unknown`), the position, the reader counters,
 mpv's exit code and its last messages. If the audio output failed, the listening
-page shows DAC ERROR.
+page shows DAC ERROR. If the DAC in use is switched off or unplugged during
+playback, playback stops and the page shows NO DAC.
 
 The system page shows active mode, frames muted and frames with C2-interpolated
 samples. The listening page shows READ ERR n next to PLAYING only when this

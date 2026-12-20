@@ -53,6 +53,15 @@ class StopCauseTests(unittest.TestCase):
                 p._finish_segment(p._mpv_generation, last=12)
             diagnose.assert_not_called()
 
+    def test_active_output_only_while_a_segment_runs(self):
+        with ExitStack() as stack:
+            p, _, _, _ = fake_player(stack)
+            self.assertIsNone(p.active_output)
+            p.play(1, 12, alsa_device="hw:2,0")
+            self.assertEqual(p.active_output, "hw:2,0")
+            p.stop()
+            self.assertIsNone(p.active_output)
+
     def test_log_is_drained_past_the_pipe_size_and_bounded(self):
         code = "import sys\nfor i in range(40000): print('line', i)\n"
         proc = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, bufsize=0)

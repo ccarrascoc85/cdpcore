@@ -48,6 +48,7 @@ class CDPlayer:
         self._mode, self._gap_treatment = "continuous", "mirror"
         self._disc_c2 = None
         self._stop_cause = None
+        self._output = None
         self._mpv_log = collections.deque(maxlen=20)
 
     def set_on_track_end(self, callback):
@@ -99,6 +100,7 @@ class CDPlayer:
                 self._paused, self._starting, self._cold_start_pending = False, True, True
                 self._startup_error, self._last_pos = None, None
                 self._stop_cause = None
+                self._output = alsa_device
                 self._track_start, self._track_elapsed = time.monotonic(), 0.0
                 self._segment_started = self._track_start
             threading.Thread(target=self._start_segment, args=(generation, cdrom_device, alsa_device),
@@ -219,6 +221,12 @@ class CDPlayer:
     def drive_busy(self):
         with self._lock:
             return self._cold_start_pending or self._mpv_running()
+
+    @property
+    def active_output(self):
+        """ALSA device of the running segment, or None when nothing plays."""
+        with self._lock:
+            return self._output if self._cold_start_pending or self._mpv_running() else None
 
     def is_playing(self):
         return self.drive_busy and not self.is_paused()
@@ -561,6 +569,10 @@ def setup_player(on_track_end_callback: Callable[[int], None],
 
 def drive_busy() -> bool:
     return _player.drive_busy
+
+
+def active_output() -> Optional[str]:
+    return _player.active_output
 
 
 def cold_start_pending() -> bool:

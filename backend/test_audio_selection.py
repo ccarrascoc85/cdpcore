@@ -355,6 +355,32 @@ class AudioSelectionTests(unittest.TestCase):
         self.main.player.play.assert_called_once_with(1, 0, alsa_device="hw:2,0")
 
 
+class OutputLossTests(AudioSelectionTests):
+    def test_playback_stops_when_its_output_disappears(self):
+        from state import CDState
+        self.state.state, self.state.disc_id = CDState.PLAYING, "disc-1"
+        self.state.track_number, self.state.track_title = 3, "Third"
+        self.devices = [device(0, "HDMI", is_usb=False)]
+        with patch.object(self.main.player, "active_output", return_value="hw:1,0"), \
+             self.assertLogs(self.main.logger, "ERROR") as logs:
+            self.refresh()
+        self.main.player.stop.assert_called_once_with()
+        self.assertIn("hw:1,0", logs.output[0])
+        self.assertEqual(self.state.state, CDState.LOADED)
+        self.assertEqual(self.state.track_number, 0)
+        self.assertEqual(self.state.audio_state, "no_usb")
+
+    def test_playback_continues_when_another_device_changes(self):
+        from state import CDState
+        self.state.state = CDState.PLAYING
+        self.devices = [device(1, "E50", "152a:8750"), device(0, "HDMI", is_usb=False)]
+        for active in ("hw:1,0", None):
+            with patch.object(self.main.player, "active_output", return_value=active):
+                self.refresh()
+        self.main.player.stop.assert_not_called()
+        self.assertEqual(self.state.state, CDState.PLAYING)
+
+
 class PlaybackCapabilityTests(unittest.TestCase):
     def test_capture_only_card_is_not_an_output(self):
         listings = {"/proc/asound/card1": ["pcm0c", "id", "usbid"],
