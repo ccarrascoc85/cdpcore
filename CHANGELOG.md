@@ -39,6 +39,10 @@ Deployed appliances track tagged releases, not the `main` branch HEAD.
 - A disc that MusicBrainz knows but the Cover Art Archive has no image for was
   shown without cover art. The iTunes search is now used for it, and it prefers
   the result that names the album and artist.
+- Playback could start with the two-second reserve still empty when the drive
+  was slow in its first seconds (just spun up or just reconnected), and stumble
+  right after the first notes. The sound now starts once the reserve is full,
+  or after 10 seconds at the latest.
 - The drive's eject button took 10 to 20 seconds to open the tray after Stop,
   because the system keeps the tray locked while a disc is inside. The tray is
   now kept unlocked, so the button opens it at once, also during playback.

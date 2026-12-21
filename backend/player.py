@@ -18,6 +18,7 @@ CDROM_DEVICE = "/dev/cdrom"
 ALSA_DEVICE = os.environ.get("ALSA_DEVICE", "hw:0,0")
 _IPC_SOCK = Path(os.environ.get("CD_CACHE_DIR", "/var/cache/cd-player")) / "mpv.sock"
 COLD_START_TOC_TIMEOUT = 15.0
+START_RESERVE_WAIT = 10.0     # s to fill the two-second reserve before the sound starts
 
 
 def _aplay_device(hw_device):
@@ -184,6 +185,17 @@ class CDPlayer:
                     continue
                 if reader.error:
                     raise reader.error
+                # Sound starts with the reserve full. A drive that has just spun
+                # up can deliver its first seconds slower than they play; fed
+                # audio as it arrives, the player would run dry right after the
+                # first notes. Bounded, so a struggling drive still starts.
+                limit = time.monotonic() + START_RESERVE_WAIT
+                while (la.frames < la.min and not la.closed and not reader.error
+                       and not reader.finished.is_set() and time.monotonic() < limit):
+                    with self._lock:
+                        if generation != self._mpv_generation:
+                            return
+                    time.sleep(0.02)
                 with self._lock:
                     if generation != self._mpv_generation:
                         return

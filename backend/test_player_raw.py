@@ -30,6 +30,7 @@ class FakeProc:
 
 class FakeReader(threading.Thread):
     gate = None
+    fill = True                 # deliver the two-second reserve right away
     def __init__(self, device, plan, la, **kwargs):
         super().__init__(daemon=True)
         self.plan, self.la, self.policy = plan, la, kwargs
@@ -43,6 +44,8 @@ class FakeReader(threading.Thread):
         while not self.stopped.is_set():
             if self.gate is None or self.gate.wait(0.01):
                 self.first_pcm.set()
+                if self.fill:
+                    self.la.put(bytes(c.FRAME * self.la.min))
                 return
     def stop(self):
         self.stopped.set()
@@ -87,6 +90,57 @@ def fake_player(stack, toc_gate=None, pcm_gate=None, monitor=False):
     p._ipc_query = lambda prop, timeout=0.5: None
     stack.callback(lambda: (p.stop(), p._cleanup_done.wait(2)))
     return p, processes, readers, sent
+
+
+def _wait(condition, seconds=2.0):
+    end = time.monotonic() + seconds
+    while not condition() and time.monotonic() < end:
+        time.sleep(0.01)
+    return condition()
+
+
+class StartReserveTests(unittest.TestCase):
+    """The sound starts with the reserve full, or after a bounded wait."""
+
+    def start(self, stack, wait):
+        stack.enter_context(mock.patch.object(FakeReader, "fill", False))
+        stack.enter_context(mock.patch.object(player, "START_RESERVE_WAIT", wait))
+        p, processes, readers, sent = fake_player(stack)
+        p.play(1, 12)
+        self.assertTrue(_wait(lambda: p._writer is not None))
+        return p, readers[-1]
+
+    def test_writer_waits_for_the_reserve(self):
+        with ExitStack() as stack:
+            p, reader = self.start(stack, 30.0)
+            writer = p._writer
+            reader.la.put(bytes(c.FRAME * (reader.la.min - 1)))
+            time.sleep(0.2)
+            self.assertFalse(writer.started)
+            reader.la.put(bytes(c.FRAME))
+            self.assertTrue(_wait(lambda: writer.started))
+
+    def test_slow_drive_still_starts_after_the_wait(self):
+        with ExitStack() as stack:
+            p, reader = self.start(stack, 0.1)
+            self.assertTrue(_wait(lambda: p._writer.started))
+
+    def test_short_segment_starts_when_the_reader_is_done(self):
+        with ExitStack() as stack:
+            p, reader = self.start(stack, 30.0)
+            writer = p._writer
+            reader.la.put(bytes(c.FRAME * 10))
+            reader.finished.set()
+            self.assertTrue(_wait(lambda: writer.started))
+
+    def test_stop_during_the_wait_never_starts_the_writer(self):
+        with ExitStack() as stack:
+            p, reader = self.start(stack, 30.0)
+            writer = p._writer
+            p.stop()
+            self.assertTrue(p._cleanup_done.wait(2))
+            time.sleep(0.1)
+            self.assertFalse(writer.started)
 
 
 class RawPlayerTests(unittest.TestCase):
