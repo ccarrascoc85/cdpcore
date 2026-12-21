@@ -503,8 +503,12 @@ async def _disc_monitor():
     drive_token: object = _DRIVE_UNKNOWN     # not looked at yet
     drive_since = _monotonic()
 
+    # Once this drive has read a disc it has settled: from then on an empty
+    # reading is a real removal, whatever the time since it was attached.
+    drive_read_disc = False
+
     def empty_counts() -> bool:
-        return _monotonic() - drive_since >= AUTOPLAY_DRIVE_SETTLE_SECONDS
+        return drive_read_disc or _monotonic() - drive_since >= AUTOPLAY_DRIVE_SETTLE_SECONDS
     pending_read: Optional[asyncio.Future] = None
     pending_read_started: Optional[float] = None
     pending_read_timeout_logged = False
@@ -518,6 +522,7 @@ async def _disc_monitor():
             if token != drive_token:
                 known = drive_token is not _DRIVE_UNKNOWN
                 drive_token, drive_since, seen_empty = token, _monotonic(), False
+                drive_read_disc = False
                 state.drive_present = token is not None
                 if known:
                     # The drive went away or another one took its place. Whatever
@@ -734,6 +739,7 @@ async def _disc_monitor():
                     autoplay=inserted and playback_config.get_settings()["autoplay"])
                 state.loading = False
                 last_id = current_id
+                drive_read_disc = True
                 await _broadcast_state()
                 # Hand straight to the fast media-present poll at the top of the
                 # loop instead of falling through to the slow bottom sleep. Without

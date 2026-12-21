@@ -208,8 +208,8 @@ segment start:
   table of contents is read, without waiting for titles or cover art. It acts
   once per insertion, with the same checks as Play. A disc already inside when the
   device powers on, the backend restarts or the drive is reconnected does not
-  start by itself; for the same reason a disc inserted during the first 30 s
-  after any of those waits for Play.
+  start by itself; for the same reason, a disc inserted into an empty drive
+  during the first 30 s after any of those waits for Play.
 
 When a segment ends before its time, the backend log records the failing side
 (`cause=drive`, `audio_output` or `unknown`), the position, the reader counters,

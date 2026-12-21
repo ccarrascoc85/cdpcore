@@ -227,6 +227,11 @@ class MonitorAutoplayTests(Base):
 
         self.assertEqual(self.run_monitor(status, settle=30.0, budget=200), [False, True])
 
+    def test_swap_right_after_the_drive_read_its_disc_starts(self):
+        # Drive reconnected with a disc inside, then that disc is swapped at once:
+        # the drive has read a disc, so its empty tray is a real removal.
+        self.assertEqual(self.run_monitor([4, 4, 2, 2, 4], settle=30.0), [False, True])
+
 
 class DrivePresenceTests(Base):
     """The display follows the drive itself, not only the disc."""
