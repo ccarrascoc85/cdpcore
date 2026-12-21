@@ -141,6 +141,7 @@ class MonitorAutoplayTests(Base):
              mock.patch.object(main, "_monotonic", side_effect=lambda: clock[0]), \
              mock.patch.object(main, "AUTOPLAY_DRIVE_SETTLE_SECONDS", settle), \
              mock.patch.object(cd_reader, "set_drive_speed", return_value=True), \
+             mock.patch.object(main.cdda_source, "allow_removal", return_value=True) as unlock, \
              mock.patch.object(cd_reader, "measure_read_speed", return_value=4.0), \
              mock.patch.object(player, "cold_start_pending", return_value=False), \
              mock.patch.object(player, "drive_busy", return_value=False), \
@@ -149,10 +150,17 @@ class MonitorAutoplayTests(Base):
              mock.patch.object(main.asyncio, "sleep", side_effect=sleep):
             with self.assertRaises(asyncio.CancelledError):
                 asyncio.run(main._disc_monitor())
+        self.unlocks = unlock.call_count
         return calls
 
     def test_disc_already_inside_at_startup_does_not_start(self):
         self.assertEqual(self.run_monitor([4]), [False])
+
+    def test_tray_is_kept_unlocked_only_while_a_disc_is_loaded(self):
+        self.run_monitor([4])
+        self.assertGreater(self.unlocks, 5)
+        self.run_monitor([1])
+        self.assertEqual(self.unlocks, 0)
 
     def test_spin_up_at_startup_is_not_an_insertion(self):
         self.assertEqual(self.run_monitor([3, 3, 4]), [False])

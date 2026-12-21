@@ -535,6 +535,17 @@ class DriveTests(unittest.TestCase):
                 self.assertEqual(caught.exception.sense, expected)
                 self.assertEqual(caught.exception.stalled, host == 3)
 
+    def test_tray_unlock_sends_allow_medium_removal_and_closes(self):
+        with mock.patch.object(c.os, "open", return_value=8), mock.patch.object(c.os, "close") as closed, \
+             mock.patch.object(c, "_command") as command:
+            self.assertTrue(c.allow_removal())
+            command.side_effect = c.ReadError("refused", "05/20/00", 0)
+            self.assertFalse(c.allow_removal())
+        self.assertEqual(command.call_args.args[1], [0x1E, 0, 0, 0, 0, 0])
+        self.assertEqual(closed.call_count, 2)
+        with mock.patch.object(c.os, "open", side_effect=OSError("gone")):
+            self.assertFalse(c.allow_removal())
+
     def test_startup_restore_without_audio_read(self):
         with mock.patch.object(c.os, "open", return_value=8), mock.patch.object(c.os, "close") as closed, \
              mock.patch.object(c, "_command") as command:

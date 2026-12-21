@@ -249,6 +249,27 @@ def restore_factory_retry(device="/dev/cdrom"):
         os.close(fd)
 
 
+def allow_removal(device="/dev/cdrom"):
+    """Unlock the tray, so the drive's own eject button acts at once.
+
+    The system locks the tray whenever it sees a disc; the button then only
+    raises a request that is answered seconds later (10-20 s measured after
+    Stop). Unlocked, the drive opens by itself, like a CD player. The lock comes
+    back with every disc event, so this is repeated while a disc is loaded.
+    """
+    try:
+        fd = os.open(device, os.O_RDWR | NONBLOCK)
+    except OSError:
+        return False
+    try:
+        _command(fd, [0x1E, 0, 0, 0, 0, 0], None, ctypes.create_string_buffer(32), 0, 3000, -1)
+        return True
+    except (ReadError, OSError):
+        return False
+    finally:
+        os.close(fd)
+
+
 def _samples(pcm):
     a = array.array("h")
     a.frombytes(pcm)

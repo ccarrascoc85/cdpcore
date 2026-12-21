@@ -39,6 +39,9 @@ Deployed appliances track tagged releases, not the `main` branch HEAD.
 - A disc that MusicBrainz knows but the Cover Art Archive has no image for was
   shown without cover art. The iTunes search is now used for it, and it prefers
   the result that names the album and artist.
+- The drive's eject button took 10 to 20 seconds to open the tray after Stop,
+  because the system keeps the tray locked while a disc is inside. The tray is
+  now kept unlocked, so the button opens it at once, also during playback.
 - The listening page could stop updating until it was reloaded when its live
   connection went silent. It now notices within seconds and reconnects.
 

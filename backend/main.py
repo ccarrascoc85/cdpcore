@@ -600,6 +600,14 @@ async def _disc_monitor():
                         await loop.run_in_executor(None, player.stop)
                     await asyncio.sleep(1)
                     continue
+                # Keep the tray unlocked so the drive's eject button works at once.
+                try:
+                    await _drive_call_async(
+                        loop, "disc monitor tray unlock",
+                        cdda_source.allow_removal, timeout=1.0,
+                    )
+                except Exception as e:
+                    logger.debug(f"Tray unlock error: {e}")
                 # Disc still present: no TOC re-read needed. Poll fast (500 ms)
                 # when stopped (the ioctl is the only removal signal then) so an
                 # eject reaches IDLE near the drive's physical settling floor;
