@@ -1088,9 +1088,12 @@ function updateVfd(s) {
   const driveErr = (s.error === 'drive_stalled' && s.state === 'loaded');
   // Playback ended because the audio output failed, not the disc.
   const audioErr = (s.error === 'audio_output' && s.state === 'loaded');
+  // No optical drive attached (unplugged or without power).
+  const noDrive = (s.drive_present === false);
   document.getElementById('vfd-label').textContent =
     s.loading    ? 'READING'  :
     s.buffering  ? 'STARTING' :
+    noDrive      ? 'NO DRIVE' :
     driveErr     ? 'DRIVE ERROR' :
     (noDac && s.state === 'loaded') ? 'NO DAC' :
     (pickDac && s.state === 'loaded') ? 'SELECT DAC' :
@@ -1154,7 +1157,7 @@ async function applyState(s) {
 
     /* Metadata */
     document.getElementById('meta-track').textContent =
-      s.track_title || (hasDisc ? (s.album ? 'Track ' + (s.track_number || '—') : '—') : 'NO DISC');
+      s.track_title || (hasDisc ? (s.album ? 'Track ' + (s.track_number || '—') : '—') : (s.drive_present === false ? 'NO DRIVE' : 'NO DISC'));
     document.getElementById('meta-album').textContent  = s.album  || '—';
     document.getElementById('meta-artist').textContent = s.artist || '—';
 
@@ -1247,17 +1250,20 @@ function _stopTick() {
 let _ws = null;
 let _wsFallback = null;
 let _wsRetry = null;
+let _wsLast = 0;
 
 function connectWS() {
   if (_ws && _ws.readyState < 2) return;  // already connecting or open
   _ws = new WebSocket(`ws://${location.host}/ws`);
 
+  _wsLast = Date.now();
   _ws.onopen = () => {
     clearInterval(_wsFallback); _wsFallback = null;
     clearTimeout(_wsRetry);     _wsRetry    = null;
   };
 
   _ws.onmessage = (ev) => {
+    _wsLast = Date.now();
     try { applyState(JSON.parse(ev.data)); } catch {}
   };
 
@@ -1282,6 +1288,21 @@ document.addEventListener('visibilitychange', () => {
 });
 
 connectWS();
+
+// The backend sends the state every second. A socket that stays silent is
+// dead even if the browser still shows it open (sleep, network change, a
+// stalled backend): drop it, fall back to polling and connect again, so the
+// page never needs a manual reload to show the current state.
+setInterval(() => {
+  if (!_ws) { connectWS(); return; }
+  if (Date.now() - _wsLast < 5000) return;
+  const stale = _ws;
+  stale.onclose = stale.onmessage = stale.onopen = null;
+  try { stale.close(); } catch {}
+  _ws = null;
+  if (!_wsFallback) { poll(); _wsFallback = setInterval(poll, 2000); }
+  connectWS();
+}, 2000);
 
 /* ── Controls ────────────────────────────────────────────── */
 document.getElementById('btn-play').addEventListener('click', async () => {

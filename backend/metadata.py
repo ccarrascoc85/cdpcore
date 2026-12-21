@@ -298,6 +298,10 @@ def _parse_cddb_entry(content: str, track_count: int) -> Optional[dict]:
 # iTunes cover art search (fallback when no MusicBrainz cover URL)
 # ---------------------------------------------------------------------------
 
+def _plain(text: str) -> str:
+    return "".join(c for c in (text or "").casefold() if c.isalnum())
+
+
 def fetch_itunes_cover_url(artist: str, album: str) -> Optional[str]:
     """
     Search the iTunes Search API for a cover art URL.
@@ -309,11 +313,14 @@ def fetch_itunes_cover_url(artist: str, album: str) -> Optional[str]:
     try:
         with httpx.Client(timeout=10, follow_redirects=True) as client:
             data = client.get(url).json()
-        for result in data.get("results", []):
-            artwork = result.get("artworkUrl100", "")
-            if artwork:
-                # Scale up from 100x100 to 1000x1000
-                return artwork.replace("100x100bb", "1000x1000bb")
+        results = [r for r in data.get("results", []) if r.get("artworkUrl100")]
+        # The search is fuzzy: prefer the result that names this album and artist.
+        want = (_plain(album), _plain(artist))
+        results.sort(key=lambda r: (_plain(r.get("collectionName", "")).startswith(want[0]),
+                                    _plain(r.get("artistName", "")) == want[1]), reverse=True)
+        if results:
+            # Scale up from 100x100 to 1000x1000
+            return results[0]["artworkUrl100"].replace("100x100bb", "1000x1000bb")
     except Exception as e:
         logger.warning(f"iTunes cover search failed: {e}")
     return None

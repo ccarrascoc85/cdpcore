@@ -356,6 +356,13 @@ async def _audio_reconciliation_loop():
 _ws_clients: set = set()
 
 
+async def _close_quietly(ws):
+    try:
+        await asyncio.wait_for(ws.close(), timeout=1.5)
+    except Exception:
+        pass
+
+
 async def _broadcast(data: dict):
     """Send a state snapshot to all connected WebSocket clients.
 
@@ -379,6 +386,10 @@ async def _broadcast(data: dict):
 
     await asyncio.gather(*(_send(ws) for ws in list(_ws_clients)))
     _ws_clients.difference_update(dead)  # in-place — avoids UnboundLocalError from -= reassignment
+    for ws in dead:
+        # Close it, so the page notices and reconnects instead of waiting on a
+        # socket that will never be written to again.
+        asyncio.ensure_future(_close_quietly(ws))
 
 
 async def _broadcast_state():
@@ -489,7 +500,7 @@ async def _disc_monitor():
     # detached does the same on its way out. Neither is an insertion: an empty
     # reading only counts once the same drive has been watched for a while, and
     # is forgotten if the drive turns out to have been re-attached.
-    drive_token: Optional[str] = None
+    drive_token: object = _DRIVE_UNKNOWN     # not looked at yet
     drive_since = _monotonic()
 
     def empty_counts() -> bool:
@@ -505,7 +516,31 @@ async def _disc_monitor():
 
             token = cd_reader.drive_instance()
             if token != drive_token:
+                known = drive_token is not _DRIVE_UNKNOWN
                 drive_token, drive_since, seen_empty = token, _monotonic(), False
+                state.drive_present = token is not None
+                if known:
+                    # The drive went away or another one took its place. Whatever
+                    # was loaded belongs to a drive that is no longer there: drop
+                    # it at once, so the display never shows a disc that cannot
+                    # be played or ejected. A disc in the new drive is read again
+                    # as one that was already inside.
+                    logger.info("Optical drive %s", "connected" if token else "disconnected")
+                    busy = player.drive_busy()
+                    state.reset()
+                    last_id = None
+                    await _broadcast_state()
+                    if busy:
+                        try:
+                            await loop.run_in_executor(None, player.stop)
+                        except Exception as e:
+                            logger.warning(f"Stop after drive change failed: {e}")
+                elif token is None:
+                    logger.info("No optical drive connected")
+                    await _broadcast_state()
+            if token is None:
+                await asyncio.sleep(1)
+                continue
 
             # Resync: a disc-error (stall watchdog), /eject, or /cd/ejected can
             # reset the state to IDLE without this loop knowing. Clear last_id so
@@ -1077,6 +1112,20 @@ def _autoplay():
         logger.exception("Autoplay: failed")
 
 
+async def _itunes_cover(state, disc_id, loop):
+    """Cover art from the iTunes search (free, no key needed), cached like any other."""
+    itunes_url = await loop.run_in_executor(
+        None, metadata.fetch_itunes_cover_url, state.artist, state.album
+    )
+    if itunes_url and state.disc_id == disc_id:
+        state.cover_url = itunes_url
+        local = await loop.run_in_executor(
+            None, metadata.fetch_and_cache_cover, itunes_url, disc_id
+        )
+        if local and state.disc_id == disc_id:
+            state.cover_local_path = str(local)
+
+
 async def _load_disc_metadata(autoplay: bool = False):
     """Background task: read TOC + MusicBrainz lookup + cache cover art.
 
@@ -1147,12 +1196,17 @@ async def _load_disc_metadata(autoplay: bool = False):
         elif toc:
             state.tracks = [TrackInfo(n, f"Track {n}", d) for n, d in toc]
 
+        local = None
         if state.cover_url:
             local = await loop.run_in_executor(
                 None, metadata.fetch_and_cache_cover, state.cover_url, disc_id
             )
             if local and state.disc_id == disc_id:
                 state.cover_local_path = str(local)
+        if not local and state.disc_id == disc_id:
+            # The Cover Art Archive has no image for many releases it knows.
+            state.cover_url = None
+            await _itunes_cover(state, disc_id, loop)
     else:
         # MusicBrainz had no match — try GnuDB (CDDB) as fallback
         gnudb_data = None
@@ -1179,17 +1233,7 @@ async def _load_disc_metadata(autoplay: bool = False):
             elif toc:
                 state.tracks = [TrackInfo(n, f"Track {n}", d) for n, d in toc]
 
-            # Fetch cover art from iTunes (free, no key needed)
-            itunes_url = await loop.run_in_executor(
-                None, metadata.fetch_itunes_cover_url, state.artist, state.album
-            )
-            if itunes_url and state.disc_id == disc_id:
-                state.cover_url = itunes_url
-                local = await loop.run_in_executor(
-                    None, metadata.fetch_and_cache_cover, itunes_url, disc_id
-                )
-                if local and state.disc_id == disc_id:
-                    state.cover_local_path = str(local)
+            await _itunes_cover(state, disc_id, loop)
         else:
             state.album  = "Unknown Album"
             state.artist = "Unknown Artist"

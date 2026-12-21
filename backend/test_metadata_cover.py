@@ -101,5 +101,51 @@ class CoverTests(unittest.TestCase):
         self.assertEqual(self.seen, [])
 
 
+class _Json:
+    def __init__(self, data):
+        self.data = data
+
+    def json(self):
+        return self.data
+
+
+class _SearchClient:
+    def __init__(self, results):
+        self.results = results
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def get(self, url):
+        return _Json({"results": self.results})
+
+
+def _hit(artist, album, tag):
+    return {"artistName": artist, "collectionName": album,
+            "artworkUrl100": f"https://img/{tag}/100x100bb.jpg"}
+
+
+class SearchCoverTests(unittest.TestCase):
+    def search(self, results, artist="Nightwish", album="Oceanborn"):
+        with mock.patch.object(metadata.httpx, "Client", lambda **kw: _SearchClient(results)):
+            return metadata.fetch_itunes_cover_url(artist, album)
+
+    def test_prefers_the_result_that_names_the_album_and_artist(self):
+        url = self.search([_hit("Nightwish", "Once", "a"),
+                           _hit("Tribute Band", "Oceanborn", "b"),
+                           _hit("Nightwish", "Oceanborn (Official Collector's Edition)", "c")])
+        self.assertEqual(url, "https://img/c/1000x1000bb.jpg")
+
+    def test_falls_back_to_the_first_result(self):
+        url = self.search([_hit("Someone", "Other", "a"), _hit("Else", "Thing", "b")])
+        self.assertEqual(url, "https://img/a/1000x1000bb.jpg")
+
+    def test_no_results(self):
+        self.assertIsNone(self.search([]))
+
+
 if __name__ == "__main__":
     unittest.main()

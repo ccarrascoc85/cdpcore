@@ -28,8 +28,19 @@ Deployed appliances track tagged releases, not the `main` branch HEAD.
 - The listening page shows `DAC ERROR`, and the Roon extension reports it, when
   playback ended because the audio output failed. It used to be logged as a disc
   read error.
+- The listening page shows `NO DRIVE`, and the Roon extension reports it, while
+  no optical drive is attached.
 
 ### Fixed
+
+- Unplugging the optical drive, or a drive losing power, left the loaded disc on
+  the display with controls that did nothing. The disc is now dropped at once
+  and read again when the drive is back.
+- A disc that MusicBrainz knows but the Cover Art Archive has no image for was
+  shown without cover art. The iTunes search is now used for it, and it prefers
+  the result that names the album and artist.
+- The listening page could stop updating until it was reloaded when its live
+  connection went silent. It now notices within seconds and reconnects.
 
 - Switching off or unplugging the DAC during playback left the player showing
   PLAYING in silence until Stop was pressed. Playback now stops and the status

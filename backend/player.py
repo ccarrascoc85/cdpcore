@@ -50,6 +50,7 @@ class CDPlayer:
         self._stop_cause = None
         self._output = None
         self._mpv_log = collections.deque(maxlen=20)
+        self._start_marks = {}
 
     def set_on_track_end(self, callback):
         self._on_track_end = callback
@@ -135,6 +136,7 @@ class CDPlayer:
                     if generation != self._mpv_generation:
                         return
             toc = Toc.read(device)
+            marks = self._start_marks = {"toc": time.monotonic() - self._segment_started}
             while True:
                 with self._lock:
                     if generation != self._mpv_generation:
@@ -164,6 +166,7 @@ class CDPlayer:
                         stale = generation != self._mpv_generation or revision != self._request_revision
                     if stale or reader.error or reader.finished.is_set():
                         break
+                marks["pcm"] = time.monotonic() - self._segment_started
                 with self._lock:
                     stale = generation != self._mpv_generation or revision != self._request_revision
                     if not stale and reader.first_pcm.is_set() and not reader.error:
@@ -264,7 +267,11 @@ class CDPlayer:
             self._last_pos = pos
             if pos > 0:
                 if self._starting:
-                    logger.info("cdda: first audio after %.2fs", time.monotonic() - self._segment_started)
+                    marks, la = self._start_marks, self._lookahead
+                    logger.info("cdda: first audio after %.2fs (contents read %.2fs, first PCM %.2fs, "
+                                "position %.2fs, buffer %s fr)",
+                                time.monotonic() - self._segment_started, marks.get("toc", -1),
+                                marks.get("pcm", -1), float(pos), la.frames if la else None)
                 self._starting, self._cold_start_pending = False, False
         for previous in callbacks:
             if self._on_track_end:
@@ -326,6 +333,7 @@ class CDPlayer:
     def _stop_mpv(self):
         with self._lock:
             proc, reader, writer = self._mpv_proc, self._reader, self._writer
+            la, lines = self._lookahead, self._mpv_log
             generation = self._mpv_generation
             self._mpv_generation += 1
             self._mpv_proc = self._reader = self._writer = self._lookahead = None
@@ -335,6 +343,10 @@ class CDPlayer:
             self._plan = []
         with self._ipc_lock:
             ipc, self._ipc_sock = self._ipc_sock, None
+        if la is not None:
+            # The first wait is the start itself; any other is a gap in the sound.
+            logger.info("cdda: segment closed: player waited for audio %s time(s), %.2fs in all; mpv: %s",
+                        la.underruns, la.underrun_time, " | ".join(list(lines)) or "nothing reported")
         if reader:
             reader.stop()
         if proc or reader:

@@ -159,7 +159,8 @@ When a disc is detected, the following cascade runs until metadata is found:
 2. **MusicBrainz** is queried first for album, artist, track list, and release ID
 3. If MusicBrainz returns a release ID, cover art is fetched from **Cover Art Archive**
    (its 1200 px thumbnail, with 500 px and the original as fallbacks; original uploads can
-   be scans of 20 MB or more)
+   be scans of 20 MB or more). If the archive has no image for that release, the
+   **iTunes Search API** is asked instead
 4. If MusicBrainz has no match, **GnuDB** (free CDDB server) is tried using the
    FreeDB fingerprint - it returns album, artist, and track titles (no durations)
 5. Track durations for GnuDB results are filled from the TOC (sector-accurate)
@@ -214,7 +215,10 @@ When a segment ends before its time, the backend log records the failing side
 (`cause=drive`, `audio_output` or `unknown`), the position, the reader counters,
 mpv's exit code and its last messages. If the audio output failed, the listening
 page shows DAC ERROR. If the DAC in use is switched off or unplugged during
-playback, playback stops and the page shows NO DAC.
+playback, playback stops and the page shows NO DAC. If the optical drive is
+unplugged or loses power, playback stops, the loaded disc is dropped and the
+page shows NO DRIVE; when the drive is back, the disc inside is read again and
+waits for Play.
 
 The system page shows active mode, frames muted and frames with C2-interpolated
 samples. The listening page shows READ ERR n next to PLAYING only when this

@@ -220,5 +220,81 @@ class MonitorAutoplayTests(Base):
         self.assertEqual(self.run_monitor(status, settle=30.0, budget=200), [False, True])
 
 
+class DrivePresenceTests(Base):
+    """The display follows the drive itself, not only the disc."""
+
+    run_monitor = MonitorAutoplayTests.run_monitor
+
+    def test_no_drive_at_startup(self):
+        self.assertEqual(self.run_monitor([1], token=lambda: None), [])
+        self.assertFalse(self.state.drive_present)
+        self.assertFalse(self.state.to_status_dict()["drive_present"])
+
+    def test_unplugged_drive_drops_the_loaded_disc(self):
+        polls = {"loaded": 0}
+
+        def status():
+            polls["loaded"] += 1
+            return 4
+
+        def token():
+            return "drive-1" if polls["loaded"] < 10 else None
+
+        self.state.drive_present = True
+        self.assertEqual(self.run_monitor(status, token=token), [False])
+        self.assertEqual(self.state.state, CDState.IDLE)
+        self.assertIsNone(self.state.disc_id)
+        self.assertFalse(self.state.drive_present)
+
+    def test_drive_plugged_back_reads_the_disc_again_without_starting(self):
+        seen = {"tokens": 0}
+
+        def token():
+            seen["tokens"] += 1
+            if seen["tokens"] < 10:
+                return "drive-1"
+            return None if seen["tokens"] < 15 else "drive-2"
+
+        self.assertEqual(self.run_monitor([4], token=token), [False, False])
+        self.assertTrue(self.state.drive_present)
+        self.assertEqual(self.state.disc_id, "disc-1")
+
+
+class CoverFallbackTests(Base):
+    """A release the Cover Art Archive has no image for still gets a cover."""
+
+    def load(self, covers):
+        self.state.state = CDState.LOADED
+        fetched = []
+
+        def fetch(url, disc_id):
+            fetched.append(url)
+            return covers.get(url)
+
+        with mock.patch.object(metadata, "fetch_and_cache_cover", side_effect=fetch), \
+             mock.patch.object(metadata, "fetch_itunes_cover_url",
+                               return_value="https://search/cover.jpg") as search:
+            asyncio.run(main._load_disc_metadata())
+        return fetched, search
+
+    def test_archive_without_image_falls_back_to_the_search(self):
+        self.lookup.return_value = dict(ALBUM, cover_url="https://archive/front")
+        fetched, search = self.load({"https://search/cover.jpg": "/cache/cover_disc-1.jpg"})
+        self.assertEqual(fetched, ["https://archive/front", "https://search/cover.jpg"])
+        search.assert_called_once_with("Artist", "Album")
+        self.assertEqual(self.state.cover_url, "https://search/cover.jpg")
+        self.assertEqual(self.state.cover_local_path, "/cache/cover_disc-1.jpg")
+
+    def test_archive_image_is_kept(self):
+        self.lookup.return_value = dict(ALBUM, cover_url="https://archive/front")
+        fetched, search = self.load({"https://archive/front": "/cache/cover_disc-1.jpg"})
+        search.assert_not_called()
+        self.assertEqual(self.state.cover_url, "https://archive/front")
+
+    def test_release_without_cover_url_uses_the_search(self):
+        fetched, search = self.load({"https://search/cover.jpg": "/cache/cover_disc-1.jpg"})
+        self.assertEqual(fetched, ["https://search/cover.jpg"])
+        self.assertEqual(self.state.cover_local_path, "/cache/cover_disc-1.jpg")
+
 if __name__ == "__main__":
     unittest.main()

@@ -44,6 +44,7 @@ class CDPlayerState:
     c2_frames: int = 0
     c2_available: Optional[bool] = None
     read_mode: str = "continuous"
+    drive_present: bool = True   # an optical drive is attached; survives reset()
 
     def reset(self):
         self.state = CDState.IDLE
@@ -84,6 +85,7 @@ class CDPlayerState:
             "c2_frames": self.c2_frames,
             "c2_available": self.c2_available,
             "read_mode": self.read_mode,
+            "drive_present": self.drive_present,
         }
 
 
