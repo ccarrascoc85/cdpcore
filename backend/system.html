@@ -125,6 +125,9 @@ body {
   border-radius: 4px;
   overflow: hidden;
 }
+/* A folded block at the foot of a card: its bar closes the card. */
+.card > details:last-child:not([open]) > summary.card-title { border-bottom: none; }
+.card > details > .row:last-of-type { border-bottom: 1px solid var(--txt-lo); }
 .card-title {
   padding: 5px 12px 4px;
   background: #1c1a15;
@@ -321,15 +324,15 @@ html.light .card-title { background: #d0ccc4; }
         <span class="row-value amber" id="s-uptime">—</span>
       </div>
       <details id="card-power">
-        <summary style="cursor:pointer;padding:6px 12px;min-height:32px;box-sizing:border-box;line-height:20px">
+        <summary class="card-title" style="cursor:pointer">
           <span style="display:inline-flex;align-items:center;justify-content:space-between;width:calc(100% - 18px);vertical-align:middle">
-            <span class="row-label">Power supply</span>
-            <span class="row-value" style="display:inline-flex;align-items:center">
+            <span>Power</span>
+            <span style="display:inline-flex;align-items:center;letter-spacing:.08em">
               <span class="dot dot-unkn" id="dot-power"></span><span id="pw-summary">—</span>
             </span>
           </span>
         </summary>
-        <div class="row" style="border-top:1px solid var(--txt-lo)">
+        <div class="row">
           <span class="row-label">Low voltage events</span>
           <span class="row-value" id="pw-events">—</span>
         </div>
@@ -341,7 +344,7 @@ html.light .card-title { background: #d0ccc4; }
           <span class="row-label">During playback</span>
           <span class="row-value" id="pw-play">—</span>
         </div>
-        <p style="padding:10px 12px;font-size:11px;color:var(--txt-mid);border-top:1px solid var(--txt-lo)">
+        <p style="padding:10px 12px;font-size:11px;color:var(--txt-mid)">
           The supply of the Raspberry Pi, measured once a second; a shorter drop can be
           missed. The drive, hub and DAC have no sensor: when their power is short it
           shows as playback incidents, under CD Drive. Counters start when the player
@@ -362,13 +365,13 @@ html.light .card-title { background: #d0ccc4; }
         <span class="row-value" id="s-drive-speed">—</span>
       </div>
       <details id="playback-incidents">
-        <summary style="cursor:pointer;padding:6px 12px;min-height:32px;box-sizing:border-box;line-height:20px">
+        <summary class="card-title" style="cursor:pointer">
           <span style="display:inline-flex;align-items:center;justify-content:space-between;width:calc(100% - 18px);vertical-align:middle">
-            <span class="row-label">Playback incidents</span>
-            <span class="row-value" id="pi-total">—</span>
+            <span>Playback incidents</span>
+            <span id="pi-total" style="letter-spacing:.08em">—</span>
           </span>
         </summary>
-        <div class="row" style="border-top:1px solid var(--txt-lo)">
+        <div class="row">
           <span class="row-label">Drive stalls</span>
           <span class="row-value" id="pw-stalls">—</span>
         </div>
@@ -376,7 +379,7 @@ html.light .card-title { background: #d0ccc4; }
           <span class="row-label">Drive lost</span>
           <span class="row-value" id="pw-drive-lost">—</span>
         </div>
-        <div class="row" style="border-bottom:1px solid var(--txt-lo)">
+        <div class="row">
           <span class="row-label">DAC lost</span>
           <span class="row-value" id="pw-dac-lost">—</span>
         </div>
@@ -699,7 +702,7 @@ function applyPower(p) {
   } else {
     dot.className = 'dot dot-ok';
     summary.textContent = 'OK';
-    summary.style.color = 'var(--txt-hi)';
+    summary.style.color = 'var(--txt-mid)';
   }
   set('pw-events', p.events);
   set('pw-play', p.during_playback);
@@ -710,7 +713,7 @@ function applyPower(p) {
   const incidents = (Number(p.drive_stalls) || 0) + (Number(p.drive_lost) || 0) + (Number(p.dac_lost) || 0);
   const total = document.getElementById('pi-total');
   total.textContent = incidents > 0 ? incidents : 'None';
-  total.className = 'row-value' + (incidents > 0 ? ' amber' : '');
+  total.style.color = incidents > 0 ? 'var(--amber)' : 'var(--txt-mid)';
   const seen = Number(p.events) > 0;
   document.getElementById('pw-last-row').style.display = seen ? '' : 'none';
   document.getElementById('pw-play-row').style.display = seen ? '' : 'none';
