@@ -30,8 +30,8 @@ Deployed appliances track tagged releases, not the `main` branch HEAD.
   read error.
 - The listening page shows `NO DRIVE`, and the Roon extension reports it, while
   no optical drive is attached.
-- **Power** section on the system page, collapsed to one line that shows the
-  state of the Raspberry Pi supply. Opened, it tells how many times the supply
+- **Power supply** line under System on the system page, with the state of
+  the Raspberry Pi supply. Opened, it tells how many times the supply
   dropped since the player started, when it last did and how many of those
   were during playback. The listening page shows `LOW POWER` when the supply
   dropped during the current playback. It only reads a sensor of the board,

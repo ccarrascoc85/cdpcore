@@ -220,12 +220,12 @@ unplugged or loses power, playback stops, the loaded disc is dropped and the
 page shows NO DRIVE; when the drive is back, the disc inside is read again and
 waits for Play.
 
-The system page has a **Power** section. The Raspberry Pi reports when its 5 V
-supply drops; the backend samples that flag once a second and shows whether it
-is low now, how often it dropped since the backend started, when it last did
-and how many drops fell during playback. The section is collapsed to one line
-that shows only the supply. The drive, the hub and the DAC have no sensor, so
-for them the backend counts playback incidents, what the player itself saw
+The system page has a **Power supply** line under System. The Raspberry Pi
+reports when its 5 V supply drops; the backend samples that flag once a second
+and shows whether it is low now, how often it dropped since the backend
+started, when it last did and how many drops fell during playback. Collapsed,
+the line shows only the state of the supply. The drive, the hub and the DAC
+have no sensor, so for them the backend counts playback incidents, what the player itself saw
 while a disc was playing: the drive stalled, the drive was lost, the DAC was
 lost. They are listed under CD Drive, collapsed to one line with their number.
 They can have other causes than power, and unplugging the drive or switching

@@ -320,37 +320,35 @@ html.light .card-title { background: #d0ccc4; }
         <span class="row-label">Uptime</span>
         <span class="row-value amber" id="s-uptime">—</span>
       </div>
-    </div>
-
-    <!-- Power -->
-    <details class="card" id="card-power">
-      <summary class="card-title" style="cursor:pointer">
-        <span style="display:inline-flex;align-items:center;justify-content:space-between;width:calc(100% - 18px);vertical-align:middle">
-          <span>Power</span>
-          <span style="display:inline-flex;align-items:center;letter-spacing:.08em">
-            <span class="dot dot-unkn" id="dot-power"></span><span id="pw-summary">—</span>
+      <details id="card-power">
+        <summary style="cursor:pointer;padding:6px 12px;min-height:32px;box-sizing:border-box;line-height:20px">
+          <span style="display:inline-flex;align-items:center;justify-content:space-between;width:calc(100% - 18px);vertical-align:middle">
+            <span class="row-label">Power supply</span>
+            <span class="row-value" style="display:inline-flex;align-items:center">
+              <span class="dot dot-unkn" id="dot-power"></span><span id="pw-summary">—</span>
+            </span>
           </span>
-        </span>
-      </summary>
-      <div class="row">
-        <span class="row-label">Low voltage events</span>
-        <span class="row-value" id="pw-events">—</span>
-      </div>
-      <div class="row" id="pw-last-row" style="display:none">
-        <span class="row-label">Last low voltage</span>
-        <span class="row-value amber" id="pw-last">—</span>
-      </div>
-      <div class="row" id="pw-play-row" style="display:none">
-        <span class="row-label">During playback</span>
-        <span class="row-value" id="pw-play">—</span>
-      </div>
-      <p style="padding:10px 12px;font-size:11px;color:var(--txt-mid)">
-        The supply of the Raspberry Pi, measured once a second; a shorter drop can be
-        missed. The drive, hub and DAC have no sensor: when their power is short it
-        shows as playback incidents, under CD Drive. Counters start when the player
-        starts.
-      </p>
-    </details>
+        </summary>
+        <div class="row" style="border-top:1px solid var(--txt-lo)">
+          <span class="row-label">Low voltage events</span>
+          <span class="row-value" id="pw-events">—</span>
+        </div>
+        <div class="row" id="pw-last-row" style="display:none">
+          <span class="row-label">Last low voltage</span>
+          <span class="row-value amber" id="pw-last">—</span>
+        </div>
+        <div class="row" id="pw-play-row" style="display:none">
+          <span class="row-label">During playback</span>
+          <span class="row-value" id="pw-play">—</span>
+        </div>
+        <p style="padding:10px 12px;font-size:11px;color:var(--txt-mid);border-top:1px solid var(--txt-lo)">
+          The supply of the Raspberry Pi, measured once a second; a shorter drop can be
+          missed. The drive, hub and DAC have no sensor: when their power is short it
+          shows as playback incidents, under CD Drive. Counters start when the player
+          starts.
+        </p>
+      </details>
+    </div>
 
     <!-- Drive -->
     <div class="card">
@@ -701,7 +699,7 @@ function applyPower(p) {
   } else {
     dot.className = 'dot dot-ok';
     summary.textContent = 'OK';
-    summary.style.color = 'var(--txt-mid)';
+    summary.style.color = 'var(--txt-hi)';
   }
   set('pw-events', p.events);
   set('pw-play', p.during_playback);
