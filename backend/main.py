@@ -33,6 +33,7 @@ import metadata
 import player
 import playback_config
 import cdda_source
+import power
 from state import CDState, CDPlayerState, TrackInfo, get_state
 
 logging.basicConfig(
@@ -305,6 +306,10 @@ def _refresh_audio_devices(reason: str = "manual", *, select_card_id: str | None
         for d in new_devices:
             d["auto_selected"] = d["id"] == state.alsa_device
 
+        if (prev_audio_state in ("usb_single", "usb_multiple") and prev_device
+                and prev_device not in device_ids):
+            power.note("dac_disconnections")
+
         if state.alsa_device != prev_device:
             logger.info(f"[audio] device {prev_device!r} -> {state.alsa_device!r} "
                         f"(reason={reason}, policy={selection_reason})")
@@ -437,6 +442,8 @@ async def startup():
     global _event_loop
     _event_loop = asyncio.get_running_loop()
     await _event_loop.run_in_executor(None, _refresh_audio_devices, "startup")
+    # Watches the supply from its own thread; reads the state, changes nothing.
+    power.start(lambda: get_state().state.value)
 
     # Admin auth status (first-boot welcome handles setup; no auto-init)
     if auth.setup_required():
@@ -531,6 +538,8 @@ async def _disc_monitor():
                     # be played or ejected. A disc in the new drive is read again
                     # as one that was already inside.
                     logger.info("Optical drive %s", "connected" if token else "disconnected")
+                    if token is None:
+                        power.note("drive_disconnections")
                     busy = player.drive_busy()
                     state.reset()
                     last_id = None
@@ -880,6 +889,7 @@ def get_tracks():
 
 def _sync_player_status(state: CDPlayerState):
     """Sync elapsed time and state from the subprocess player."""
+    state.power_warning = power.playback_warning()
     if state.state == CDState.IDLE:
         return
 
@@ -944,6 +954,7 @@ def _mark_drive_stalled(state) -> None:
     state.track_title  = None
     state.buffering    = False
     state.error        = "drive_stalled"
+    power.note("drive_stalls")
     logger.error("Playback refused: optical drive stalled (drive_stalled)")
     _schedule_broadcast()
 
@@ -1596,7 +1607,7 @@ def system_page():
 
 @app.get("/system/info")
 def system_info_endpoint():
-    return system_info.get_system_info()
+    return {**system_info.get_system_info(), "power": power.snapshot()}
 
 
 @app.get("/system/playback/config")

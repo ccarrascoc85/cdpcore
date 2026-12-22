@@ -322,6 +322,45 @@ html.light .card-title { background: #d0ccc4; }
       </div>
     </div>
 
+    <!-- Power -->
+    <div class="card" id="card-power">
+      <div class="card-title">Power</div>
+      <div class="row">
+        <span class="row-label"><span class="dot dot-unkn" id="dot-power"></span>Raspberry Pi supply</span>
+        <span class="row-value" id="pw-now">—</span>
+      </div>
+      <div class="row">
+        <span class="row-label">Low voltage events</span>
+        <span class="row-value" id="pw-events">—</span>
+      </div>
+      <div class="row" id="pw-last-row" style="display:none">
+        <span class="row-label">Last low voltage</span>
+        <span class="row-value amber" id="pw-last">—</span>
+      </div>
+      <div class="row" id="pw-play-row" style="display:none">
+        <span class="row-label">During playback</span>
+        <span class="row-value" id="pw-play">—</span>
+      </div>
+      <div class="row">
+        <span class="row-label">Drive stalls</span>
+        <span class="row-value" id="pw-stalls">—</span>
+      </div>
+      <div class="row">
+        <span class="row-label">Drive disconnections</span>
+        <span class="row-value" id="pw-drive-gone">—</span>
+      </div>
+      <div class="row">
+        <span class="row-label">DAC disconnections</span>
+        <span class="row-value" id="pw-dac-gone">—</span>
+      </div>
+      <p style="padding:10px 12px;font-size:11px;color:var(--txt-mid)">
+        Low voltage is measured on the Raspberry Pi itself. The drive, hub and DAC have
+        no sensor: only what the player itself saw is counted. Counters start when the
+        player starts. A drive that stalls while the voltage drops usually needs a
+        stronger supply on its hub.
+      </p>
+    </div>
+
     <!-- Drive -->
     <div class="card">
       <div class="card-title">CD Drive</div>
@@ -615,7 +654,42 @@ function tempClass(t) {
 }
 
 /* ── Apply data ──────────────────────────────────────────── */
+function applyPower(p) {
+  const set = (id, n) => {
+    const el = document.getElementById(id);
+    el.textContent = Number(n) || 0;
+    el.className = 'row-value' + (Number(n) > 0 ? ' amber' : '');
+  };
+  const now = document.getElementById('pw-now');
+  const dot = document.getElementById('dot-power');
+  if (!p || !p.available) {
+    now.textContent = 'Not available';
+    now.style.color = 'var(--txt-mid)';
+    dot.className = 'dot dot-unkn';
+  } else {
+    now.textContent = p.low_now ? 'Low voltage' : (p.events > 0 ? 'OK now' : 'OK');
+    now.style.color = p.low_now ? 'var(--red)' : 'var(--txt-hi)';
+    dot.className = 'dot ' + (p.low_now ? 'dot-bad' : 'dot-ok');
+  }
+  p = p || {};
+  set('pw-events', p.events);
+  set('pw-play', p.during_playback);
+  set('pw-stalls', p.drive_stalls);
+  set('pw-drive-gone', p.drive_disconnections);
+  set('pw-dac-gone', p.dac_disconnections);
+  const seen = Number(p.events) > 0;
+  document.getElementById('pw-last-row').style.display = seen ? '' : 'none';
+  document.getElementById('pw-play-row').style.display = seen ? '' : 'none';
+  if (seen && p.last_event) {
+    const when = new Date(p.last_event * 1000);
+    const today = when.toDateString() === new Date().toDateString();
+    document.getElementById('pw-last').textContent = p.low_now ? 'now'
+      : when.toLocaleTimeString() + (today ? ' today' : ' ' + when.toLocaleDateString());
+  }
+}
+
 function apply(d) {
+  applyPower(d.power);
   document.getElementById('s-hostname').textContent = d.hostname || '—';
 
   /* Drive */

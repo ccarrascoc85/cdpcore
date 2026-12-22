@@ -220,6 +220,15 @@ unplugged or loses power, playback stops, the loaded disc is dropped and the
 page shows NO DRIVE; when the drive is back, the disc inside is read again and
 waits for Play.
 
+The system page has a **Power** section. The Raspberry Pi reports when its 5 V
+supply drops; the backend samples that flag once a second and shows whether it
+is low now, how often it dropped since the backend started, when it last did
+and how many drops fell during playback. The drive, the hub and the DAC have no
+sensor, so for them it counts what the player itself saw: drive stalls, and
+drive and DAC disconnections. A drop during the current playback shows
+LOW POWER on the listening page until the next Play. A drop shorter than the
+sampling interval can be missed.
+
 The system page shows active mode, frames muted and frames with C2-interpolated
 samples. The listening page shows READ ERR n next to PLAYING only when this
 segment has muted frames; selecting a new segment clears the count.

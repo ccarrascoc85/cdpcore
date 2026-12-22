@@ -254,7 +254,9 @@ class DrivePresenceTests(Base):
             return "drive-1" if polls["loaded"] < 10 else None
 
         self.state.drive_present = True
+        gone = main.power.snapshot()["drive_disconnections"]
         self.assertEqual(self.run_monitor(status, token=token), [False])
+        self.assertEqual(main.power.snapshot()["drive_disconnections"], gone + 1)
         self.assertEqual(self.state.state, CDState.IDLE)
         self.assertIsNone(self.state.disc_id)
         self.assertFalse(self.state.drive_present)

@@ -858,6 +858,9 @@ html.light .face-footer {
             <div class="vfd-pulse" id="vfd-pulse"></div>
             <span id="vfd-label">NO DISC</span>
             <span id="vfd-read-errors" hidden></span>
+            <a id="vfd-power" href="/system#card-power" hidden
+               style="color:var(--amber);border:1px solid var(--amber);border-radius:2px;padding:1px 4px;text-decoration:none;font-weight:600"
+               title="The power supply dropped during this playback">LOW POWER</a>
           </div>
         </div>
 
@@ -1066,6 +1069,8 @@ function updateVfd(s) {
   const readMarker = document.getElementById('vfd-read-errors');
   readMarker.hidden = !(playing && Number(s.read_errors) > 0);
   readMarker.textContent = readMarker.hidden ? '' : 'READ ERR ' + Number(s.read_errors);
+  // The Raspberry Pi supply dropped during this playback; details on the system page.
+  document.getElementById('vfd-power').hidden = !(active && s.power_warning === true);
 
   setInd('ind-play',  playing);
   setInd('ind-pause', paused);
