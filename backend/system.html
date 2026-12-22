@@ -323,10 +323,17 @@ html.light .card-title { background: #d0ccc4; }
     </div>
 
     <!-- Power -->
-    <div class="card" id="card-power">
-      <div class="card-title">Power</div>
+    <details class="card" id="card-power">
+      <summary class="card-title" style="cursor:pointer">
+        <span style="display:inline-flex;align-items:center;justify-content:space-between;width:calc(100% - 18px);vertical-align:middle">
+          <span>Power</span>
+          <span style="display:inline-flex;align-items:center;letter-spacing:.08em">
+            <span class="dot dot-unkn" id="dot-power"></span><span id="pw-summary">—</span>
+          </span>
+        </span>
+      </summary>
       <div class="row">
-        <span class="row-label"><span class="dot dot-unkn" id="dot-power"></span>Raspberry Pi supply</span>
+        <span class="row-label">Raspberry Pi supply</span>
         <span class="row-value" id="pw-now">—</span>
       </div>
       <div class="row">
@@ -359,7 +366,7 @@ html.light .card-title { background: #d0ccc4; }
         player starts. A drive that stalls while the voltage drops usually needs a
         stronger supply on its hub.
       </p>
-    </div>
+    </details>
 
     <!-- Drive -->
     <div class="card">
@@ -672,6 +679,19 @@ function applyPower(p) {
     dot.className = 'dot ' + (p.low_now ? 'dot-bad' : 'dot-ok');
   }
   p = p || {};
+  // Collapsed by default: the summary line says whether there is anything to open it for.
+  const noted = (Number(p.drive_stalls) || 0) + (Number(p.drive_disconnections) || 0)
+              + (Number(p.dac_disconnections) || 0);
+  const summary = document.getElementById('pw-summary');
+  summary.textContent = !p.available ? 'Not available'
+    : p.low_now ? 'Low voltage'
+    : p.events > 0 ? p.events + (p.events === 1 ? ' low voltage event' : ' low voltage events')
+    : noted > 0 ? 'OK · ' + noted + (noted === 1 ? ' drive or DAC event' : ' drive or DAC events')
+    : 'OK';
+  summary.style.color = p.low_now ? 'var(--red)' : (p.events > 0 || noted > 0) ? 'var(--amber)' : 'var(--txt-mid)';
+  if (p.available && !p.low_now && p.events > 0) dot.className = 'dot';
+  if (p.available && !p.low_now && p.events > 0) dot.style.cssText = 'background:var(--amber);box-shadow:0 0 5px var(--amber)';
+  else dot.style.cssText = '';
   set('pw-events', p.events);
   set('pw-play', p.during_playback);
   set('pw-stalls', p.drive_stalls);
@@ -687,6 +707,9 @@ function applyPower(p) {
       : when.toLocaleTimeString() + (today ? ' today' : ' ' + when.toLocaleDateString());
   }
 }
+
+// The LOW POWER marker of the listening page links here: show the section open.
+if (location.hash === '#card-power') document.getElementById('card-power').open = true;
 
 function apply(d) {
   applyPower(d.power);
