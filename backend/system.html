@@ -344,23 +344,24 @@ html.light .card-title { background: #d0ccc4; }
         <span class="row-label">During playback</span>
         <span class="row-value" id="pw-play">—</span>
       </div>
+      <div class="card-title" style="border-top:1px solid var(--seam)">Playback incidents</div>
       <div class="row">
         <span class="row-label">Drive stalls</span>
         <span class="row-value" id="pw-stalls">—</span>
       </div>
       <div class="row">
-        <span class="row-label">Drive disconnections</span>
-        <span class="row-value" id="pw-drive-gone">—</span>
+        <span class="row-label">Drive lost</span>
+        <span class="row-value" id="pw-drive-lost">—</span>
       </div>
       <div class="row">
-        <span class="row-label">DAC disconnections</span>
-        <span class="row-value" id="pw-dac-gone">—</span>
+        <span class="row-label">DAC lost</span>
+        <span class="row-value" id="pw-dac-lost">—</span>
       </div>
       <p style="padding:10px 12px;font-size:11px;color:var(--txt-mid)">
-        Low voltage is measured on the Raspberry Pi itself. The drive, hub and DAC have
-        no sensor: only what the player itself saw is counted. Counters start when the
-        player starts. A drive that stalls while the voltage drops usually needs a
-        stronger supply on its hub.
+        The line above is the Raspberry Pi supply, which is measured. The playback
+        incidents are only what the player saw while a disc was playing; they can have
+        other causes, such as a damaged disc or a loose cable. Counters start when the
+        player starts.
       </p>
     </details>
 
@@ -664,11 +665,10 @@ function applyPower(p) {
     el.className = 'row-value' + (Number(n) > 0 ? ' amber' : '');
   };
   p = p || {};
-  // The line of the collapsed section is the Raspberry Pi supply itself: the dot
-  // and the first words are its state now, then what there is to open it for.
+  // The line of the collapsed section is the Raspberry Pi supply and nothing
+  // else: its state now, then how often it dropped. Playback incidents are not
+  // a measurement of the supply and never change it.
   const events = Number(p.events) || 0;
-  const noted = (Number(p.drive_stalls) || 0) + (Number(p.drive_disconnections) || 0)
-              + (Number(p.dac_disconnections) || 0);
   const dot = document.getElementById('dot-power');
   const summary = document.getElementById('pw-summary');
   dot.style.cssText = '';
@@ -687,15 +687,14 @@ function applyPower(p) {
     summary.style.color = 'var(--amber)';
   } else {
     dot.className = 'dot dot-ok';
-    summary.textContent = noted > 0
-      ? 'OK · ' + noted + (noted === 1 ? ' drive or DAC event' : ' drive or DAC events') : 'OK';
-    summary.style.color = noted > 0 ? 'var(--amber)' : 'var(--txt-mid)';
+    summary.textContent = 'OK';
+    summary.style.color = 'var(--txt-mid)';
   }
   set('pw-events', p.events);
   set('pw-play', p.during_playback);
   set('pw-stalls', p.drive_stalls);
-  set('pw-drive-gone', p.drive_disconnections);
-  set('pw-dac-gone', p.dac_disconnections);
+  set('pw-drive-lost', p.drive_lost);
+  set('pw-dac-lost', p.dac_lost);
   const seen = Number(p.events) > 0;
   document.getElementById('pw-last-row').style.display = seen ? '' : 'none';
   document.getElementById('pw-play-row').style.display = seen ? '' : 'none';

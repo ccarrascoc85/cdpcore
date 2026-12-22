@@ -306,10 +306,6 @@ def _refresh_audio_devices(reason: str = "manual", *, select_card_id: str | None
         for d in new_devices:
             d["auto_selected"] = d["id"] == state.alsa_device
 
-        if (prev_audio_state in ("usb_single", "usb_multiple") and prev_device
-                and prev_device not in device_ids):
-            power.note("dac_disconnections")
-
         if state.alsa_device != prev_device:
             logger.info(f"[audio] device {prev_device!r} -> {state.alsa_device!r} "
                         f"(reason={reason}, policy={selection_reason})")
@@ -332,6 +328,7 @@ def _refresh_audio_devices(reason: str = "manual", *, select_card_id: str | None
     output = player.active_output()
     if output and output not in device_ids:
         logger.error("Audio output %s disappeared during playback; playback stopped", output)
+        power.note("dac_lost")
         player.stop()
         state.state = CDState.LOADED if state.disc_id else CDState.IDLE
         state.elapsed = 0
@@ -538,9 +535,9 @@ async def _disc_monitor():
                     # be played or ejected. A disc in the new drive is read again
                     # as one that was already inside.
                     logger.info("Optical drive %s", "connected" if token else "disconnected")
-                    if token is None:
-                        power.note("drive_disconnections")
                     busy = player.drive_busy()
+                    if token is None and (busy or state.state in (CDState.PLAYING, CDState.PAUSED)):
+                        power.note("drive_lost")        # a playback incident
                     state.reset()
                     last_id = None
                     await _broadcast_state()

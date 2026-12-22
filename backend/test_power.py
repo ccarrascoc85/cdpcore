@@ -57,11 +57,10 @@ class TickTests(unittest.TestCase):
         self.assertEqual(self.m.snapshot()["events"], 1)
 
     def test_noted_counters(self):
-        for kind in ("drive_stalls", "drive_stalls", "drive_disconnections", "dac_disconnections", "bogus"):
+        for kind in ("drive_stalls", "drive_stalls", "drive_lost", "dac_lost", "bogus"):
             self.m.note(kind)
         snap = self.m.snapshot()
-        self.assertEqual((snap["drive_stalls"], snap["drive_disconnections"], snap["dac_disconnections"]),
-                         (2, 1, 1))
+        self.assertEqual((snap["drive_stalls"], snap["drive_lost"], snap["dac_lost"]), (2, 1, 1))
         self.assertNotIn("bogus", snap)
 
 
@@ -119,6 +118,23 @@ class WiringTests(unittest.TestCase):
         with mock.patch.object(main, "_schedule_broadcast"):
             main._mark_drive_stalled(state)
         self.assertEqual(self.m.snapshot()["drive_stalls"], 1)
+
+    def test_dac_lost_counts_only_when_it_was_playing(self):
+        import main
+        from state import get_state
+        state = get_state()
+        saved = state.__dict__.copy()
+        self.addCleanup(lambda: state.__dict__.update(saved))
+        for name in ("_alsa_devices", "_audio_snapshot"):
+            self.addCleanup(setattr, main, name, getattr(main, name))
+        devices = [{"id": "hw:0,0", "is_usb": False, "name": "internal"}]
+        for output, expected in ((None, 0), ("hw:2,0", 1)):
+            with mock.patch.object(main.cd_reader, "enumerate_alsa_devices", return_value=devices), \
+                 mock.patch.object(main.player, "active_output", return_value=output), \
+                 mock.patch.object(main.player, "stop"), \
+                 mock.patch.object(main, "_schedule_broadcast"):
+                main._refresh_audio_devices("test")
+            self.assertEqual(self.m.snapshot()["dac_lost"], expected)
 
 
 if __name__ == "__main__":

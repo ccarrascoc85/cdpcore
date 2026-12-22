@@ -6,8 +6,11 @@ a kernel file: it sends nothing to the drive, the DAC or the player, takes none
 of their locks and changes none of their state. Without the sensor (another
 board, a container) everything reports "not available".
 
-The drive, the hub and the DAC have no sensor. For them only what the player
-itself saw is counted, reported by the code that saw it through note().
+The drive, the hub and the DAC have no sensor. For them only the incidents the
+player itself saw while a disc was playing are counted, reported through note()
+by the code that saw them: the drive stalled, the drive was lost, the DAC was
+lost. They can have other causes than power (a damaged disc, a loose cable).
+Unplugging the drive or switching the DAC off while nothing plays is not one.
 """
 import glob
 import logging
@@ -20,7 +23,7 @@ logger = logging.getLogger(__name__)
 SENSOR_NAME = "rpi_volt"
 SAMPLE_SECONDS = 1.0
 ACTIVE_STATES = ("playing", "paused")
-NOTED = ("drive_stalls", "drive_disconnections", "dac_disconnections")
+NOTED = ("drive_stalls", "drive_lost", "dac_lost")     # playback incidents
 
 
 def find_sensor() -> Optional[str]:
@@ -75,7 +78,7 @@ class PowerMonitor:
             self._low, self._state = low, state
 
     def note(self, kind: str) -> None:
-        """Count something the player saw: one of NOTED."""
+        """Count a playback incident the player saw: one of NOTED."""
         with self._lock:
             if kind in self._noted:
                 self._noted[kind] += 1
