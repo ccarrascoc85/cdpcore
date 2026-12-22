@@ -344,24 +344,11 @@ html.light .card-title { background: #d0ccc4; }
         <span class="row-label">During playback</span>
         <span class="row-value" id="pw-play">—</span>
       </div>
-      <div class="card-title" style="border-top:1px solid var(--seam)">Playback incidents</div>
-      <div class="row">
-        <span class="row-label">Drive stalls</span>
-        <span class="row-value" id="pw-stalls">—</span>
-      </div>
-      <div class="row">
-        <span class="row-label">Drive lost</span>
-        <span class="row-value" id="pw-drive-lost">—</span>
-      </div>
-      <div class="row">
-        <span class="row-label">DAC lost</span>
-        <span class="row-value" id="pw-dac-lost">—</span>
-      </div>
       <p style="padding:10px 12px;font-size:11px;color:var(--txt-mid)">
-        The line above is the Raspberry Pi supply, which is measured. The playback
-        incidents are only what the player saw while a disc was playing; they can have
-        other causes, such as a damaged disc or a loose cable. Counters start when the
-        player starts.
+        The supply of the Raspberry Pi, measured once a second; a shorter drop can be
+        missed. The drive, hub and DAC have no sensor: when their power is short it
+        shows as playback incidents, under CD Drive. Counters start when the player
+        starts.
       </p>
     </details>
 
@@ -376,6 +363,32 @@ html.light .card-title { background: #d0ccc4; }
         <span class="row-label">Minimum read speed</span>
         <span class="row-value" id="s-drive-speed">—</span>
       </div>
+      <details id="playback-incidents">
+        <summary style="cursor:pointer;padding:6px 12px;min-height:32px;box-sizing:border-box;line-height:20px">
+          <span style="display:inline-flex;align-items:center;justify-content:space-between;width:calc(100% - 18px);vertical-align:middle">
+            <span class="row-label">Playback incidents</span>
+            <span class="row-value" id="pi-total">—</span>
+          </span>
+        </summary>
+        <div class="row" style="border-top:1px solid var(--txt-lo)">
+          <span class="row-label">Drive stalls</span>
+          <span class="row-value" id="pw-stalls">—</span>
+        </div>
+        <div class="row">
+          <span class="row-label">Drive lost</span>
+          <span class="row-value" id="pw-drive-lost">—</span>
+        </div>
+        <div class="row" style="border-bottom:1px solid var(--txt-lo)">
+          <span class="row-label">DAC lost</span>
+          <span class="row-value" id="pw-dac-lost">—</span>
+        </div>
+        <p style="padding:10px 12px;font-size:11px;color:var(--txt-mid)">
+          What the player saw while a disc was playing: the drive stopped answering,
+          or the drive or the DAC disappeared. Possible causes are a short power
+          supply, a damaged disc or a loose cable. Counters start when the player
+          starts.
+        </p>
+      </details>
     </div>
 
     <!-- Audio -->
@@ -695,6 +708,11 @@ function applyPower(p) {
   set('pw-stalls', p.drive_stalls);
   set('pw-drive-lost', p.drive_lost);
   set('pw-dac-lost', p.dac_lost);
+  // Collapsed under CD Drive: one line with how many there were.
+  const incidents = (Number(p.drive_stalls) || 0) + (Number(p.drive_lost) || 0) + (Number(p.dac_lost) || 0);
+  const total = document.getElementById('pi-total');
+  total.textContent = incidents > 0 ? incidents : 'None';
+  total.className = 'row-value' + (incidents > 0 ? ' amber' : '');
   const seen = Number(p.events) > 0;
   document.getElementById('pw-last-row').style.display = seen ? '' : 'none';
   document.getElementById('pw-play-row').style.display = seen ? '' : 'none';

@@ -33,12 +33,14 @@ Deployed appliances track tagged releases, not the `main` branch HEAD.
 - **Power** section on the system page, collapsed to one line that shows the
   state of the Raspberry Pi supply. Opened, it tells how many times the supply
   dropped since the player started, when it last did and how many of those
-  were during playback. Below, as playback incidents, it counts the times the
-  drive stalled and the times the drive or the DAC were lost while a disc was
-  playing; these are not measurements and can have other causes. The listening
-  page shows `LOW POWER` when the supply dropped during the current playback.
-  It only reads a sensor of the board, from its own thread; playback is not
-  involved.
+  were during playback. The listening page shows `LOW POWER` when the supply
+  dropped during the current playback. It only reads a sensor of the board,
+  from its own thread; playback is not involved.
+- **Playback incidents** under CD Drive on the system page, collapsed to one
+  line with their number: the times the drive stalled and the times the drive
+  or the DAC were lost while a disc was playing. They are what the player saw,
+  not measurements; a short power supply, a damaged disc or a loose cable can
+  cause them.
 
 ### Fixed
 
