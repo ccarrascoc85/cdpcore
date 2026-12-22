@@ -127,7 +127,6 @@ body {
 }
 /* A folded block at the foot of a card: its bar closes the card. */
 .card > details:last-child:not([open]) > summary.card-title { border-bottom: none; }
-.card > details > .row:last-of-type { border-bottom: 1px solid var(--txt-lo); }
 .card-title {
   padding: 5px 12px 4px;
   background: #1c1a15;
@@ -390,6 +389,43 @@ html.light .card-title { background: #d0ccc4; }
           starts.
         </p>
       </details>
+      <details id="advanced-playback">
+        <summary class="card-title" style="cursor:pointer">Advanced playback</summary>
+        <div class="row">
+          <label class="row-label" for="playback-autoplay">Play on insertion</label>
+          <select class="btn-action" id="playback-autoplay">
+            <option value="off">Off</option>
+            <option value="on">On</option>
+          </select>
+        </div>
+        <div class="row">
+          <label class="row-label" for="playback-mode">Read mode</label>
+          <select class="btn-action" id="playback-mode">
+            <option value="continuous">Continuous</option>
+            <option value="recovery">Recovery</option>
+          </select>
+        </div>
+        <div class="row">
+          <label class="row-label" for="playback-gap">Gap treatment</label>
+          <select class="btn-action" id="playback-gap">
+            <option value="mirror">Mirror</option>
+            <option value="silence">Silence</option>
+          </select>
+        </div>
+        <div class="row"><span class="row-label">Active mode</span><span class="row-value" id="playback-active">-</span></div>
+        <div class="row"><span class="row-label">Frames muted</span><span class="row-value" id="playback-muted">0</span></div>
+        <div class="row"><span class="row-label">Frames with C2-interpolated samples</span><span class="row-value" id="playback-c2">Not available</span></div>
+        <p style="padding:10px 12px;font-size:11px;color:var(--txt-mid)">
+          Continuous keeps music moving. Recovery waits to recover more audio.
+          Mirror fills short gaps with preceding audio played backwards; silence mutes them.
+          Changes apply at the next track selection or playback start.
+          Play on insertion starts a disc when you insert it, never one already inside at power-on.
+        </p>
+        <div class="actions">
+          <button class="btn-action full" id="playback-save" onclick="savePlayback()">Save playback settings</button>
+        </div>
+        <div class="row"><span class="row-value" id="playback-message" role="status"></span></div>
+      </details>
     </div>
 
     <!-- Audio -->
@@ -520,44 +556,6 @@ html.light .card-title { background: #d0ccc4; }
         <span class="row-value" id="val-admin-state">—</span>
       </div>
     </div>
-
-    <details class="card" id="advanced-playback">
-      <summary class="card-title" style="cursor:pointer">Advanced playback</summary>
-      <div class="row">
-        <label class="row-label" for="playback-autoplay">Play on insertion</label>
-        <select class="btn-action" id="playback-autoplay">
-          <option value="off">Off</option>
-          <option value="on">On</option>
-        </select>
-      </div>
-      <div class="row">
-        <label class="row-label" for="playback-mode">Read mode</label>
-        <select class="btn-action" id="playback-mode">
-          <option value="continuous">Continuous</option>
-          <option value="recovery">Recovery</option>
-        </select>
-      </div>
-      <div class="row">
-        <label class="row-label" for="playback-gap">Gap treatment</label>
-        <select class="btn-action" id="playback-gap">
-          <option value="mirror">Mirror</option>
-          <option value="silence">Silence</option>
-        </select>
-      </div>
-      <div class="row"><span class="row-label">Active mode</span><span class="row-value" id="playback-active">-</span></div>
-      <div class="row"><span class="row-label">Frames muted</span><span class="row-value" id="playback-muted">0</span></div>
-      <div class="row"><span class="row-label">Frames with C2-interpolated samples</span><span class="row-value" id="playback-c2">Not available</span></div>
-      <p style="padding:10px 12px;font-size:11px;color:var(--txt-mid)">
-        Continuous keeps music moving. Recovery waits to recover more audio.
-        Mirror fills short gaps with preceding audio played backwards; silence mutes them.
-        Changes apply at the next track selection or playback start.
-        Play on insertion starts a disc when you insert it, never one already inside at power-on.
-      </p>
-      <div class="actions">
-        <button class="btn-action full" id="playback-save" onclick="savePlayback()">Save playback settings</button>
-      </div>
-      <div class="row"><span class="row-value" id="playback-message" role="status"></span></div>
-    </details>
 
     <!-- Updates -->
     <div class="card">

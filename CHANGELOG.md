@@ -42,6 +42,11 @@ Deployed appliances track tagged releases, not the `main` branch HEAD.
   not measurements; a short power supply, a damaged disc or a loose cable can
   cause them.
 
+### Changed
+
+- On the system page, Advanced playback is no longer a card of its own: it is
+  the last folded block of CD Drive, below Playback incidents.
+
 ### Fixed
 
 - Unplugging the optical drive, or a drive losing power, left the loaded disc on
