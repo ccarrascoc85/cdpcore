@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Callable, Optional
 
-from cdda_source import Drive, DriveTimeout, Lookahead, PipeWriter, SalvageReader, Toc, FPS
+from cdda_source import Drive, DriveTimeout, Lookahead, PipeWriter, SalvageReader, Toc, FPS, FRAME
 
 logger = logging.getLogger(__name__)
 CDROM_DEVICE = "/dev/cdrom"
@@ -19,6 +19,10 @@ ALSA_DEVICE = os.environ.get("ALSA_DEVICE", "hw:0,0")
 _IPC_SOCK = Path(os.environ.get("CD_CACHE_DIR", "/var/cache/cd-player")) / "mpv.sock"
 COLD_START_TOC_TIMEOUT = 15.0
 START_RESERVE_WAIT = 10.0     # s to fill the two-second reserve before the sound starts
+DAC_WAKE_SILENCE = 0.25       # s of silence that wake the DAC; fits a pipe buffer
+DAC_WAKE_SETTLE = 1.2         # s from the wake-up's start to the first music, at least
+DAC_WAKE_TIMEOUT = 3.0        # s before a wake-up that hangs is killed
+DAC_WARM_WINDOW = 3.0         # s after a stream closes in which the DAC needs no wake-up
 
 
 def _aplay_device(hw_device):
@@ -52,6 +56,8 @@ class CDPlayer:
         self._output = None
         self._mpv_log = collections.deque(maxlen=20)
         self._start_marks = {}
+        self._wake_lock = threading.Lock()
+        self._dac_warm = None   # (output, time its last stream closed or its wake-up ended)
 
     def set_on_track_end(self, callback):
         self._on_track_end = callback
@@ -136,6 +142,7 @@ class CDPlayer:
                 with self._lock:
                     if generation != self._mpv_generation:
                         return
+            wake = self._start_dac_wake(alsa_device)
             toc = Toc.read(device)
             marks = self._start_marks = {"toc": time.monotonic() - self._segment_started}
             while True:
@@ -196,6 +203,13 @@ class CDPlayer:
                         if generation != self._mpv_generation:
                             return
                     time.sleep(0.02)
+                # The wake-up ran while the disc was being read; the music waits
+                # for it to release the output and for the DAC to lock.
+                while wake and (wake[0].is_alive() or time.monotonic() < wake[1]):
+                    with self._lock:
+                        if generation != self._mpv_generation:
+                            return
+                    time.sleep(0.02)
                 with self._lock:
                     if generation != self._mpv_generation:
                         return
@@ -207,6 +221,56 @@ class CDPlayer:
             with self._lock:
                 if generation == self._mpv_generation:
                     self._startup_error = exc
+
+    def _dac_cold(self, alsa_device):
+        with self._lock:
+            warm = self._dac_warm
+        return not warm or warm[0] != alsa_device or time.monotonic() - warm[1] > DAC_WARM_WINDOW
+
+    def _start_dac_wake(self, alsa_device):
+        """Start the wake-up if the DAC needs one: (thread, earliest time for the music)."""
+        if not self._dac_cold(alsa_device):
+            return None
+        thread = threading.Thread(target=self._wake_dac, args=(alsa_device,), daemon=True, name="dac-wake")
+        thread.start()
+        return thread, time.monotonic() + DAC_WAKE_SETTLE
+
+    def _wake_dac(self, alsa_device):
+        """Play a moment of silence so the DAC is locked before the music.
+
+        A DAC that was just switched on or connected changes its clock on the
+        first stream it gets and mutes its output while it locks: the first
+        notes of the disc were lost in that mute. The silence goes out at once
+        through aplay, on the same output and at the same rate as the music,
+        while the disc is being read and mpv is still starting (mpv takes well
+        over a second to start on the appliance, aplay a few milliseconds). The
+        music's own stream is not touched.
+        """
+        with self._wake_lock:
+            if not self._dac_cold(alsa_device):
+                return
+            started, code = time.monotonic(), None
+            cmd = ["aplay", "-q", "-D", _aplay_device(alsa_device), "-t", "raw",
+                   "-f", "S16_LE", "-r", "44100", "-c", "2", "-"]
+            try:
+                proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL, bufsize=0)
+            except OSError as exc:
+                logger.warning("cdda: DAC wake-up could not start: %s", exc)
+                return
+            try:
+                proc.stdin.write(bytes(int(DAC_WAKE_SILENCE * FPS) * FRAME))
+                proc.stdin.close()
+                code = proc.wait(timeout=DAC_WAKE_TIMEOUT)
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                proc.kill()
+                proc.wait()
+            if code == 0:
+                with self._lock:
+                    self._dac_warm = (alsa_device, time.monotonic())
+                logger.info("cdda: DAC woken on %s in %.2fs", alsa_device, time.monotonic() - started)
+            else:
+                logger.warning("cdda: DAC wake-up on %s failed (exit %s)", alsa_device, code)
 
     def pause(self):
         with self._lock:
@@ -347,6 +411,9 @@ class CDPlayer:
             proc, reader, writer = self._mpv_proc, self._reader, self._writer
             la, lines = self._lookahead, self._mpv_log
             generation = self._mpv_generation
+            if self._proc_running(proc) and writer is not None and writer.ident is not None:
+                # Its stream is open until now: the DAC stays locked for the next start.
+                self._dac_warm = (self._output, time.monotonic())
             self._mpv_generation += 1
             self._mpv_proc = self._reader = self._writer = self._lookahead = None
             self._current_track = 0

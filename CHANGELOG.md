@@ -59,6 +59,11 @@ Deployed appliances track tagged releases, not the `main` branch HEAD.
   was slow in its first seconds (just spun up or just reconnected), and stumble
   right after the first notes. The sound now starts once the reserve is full,
   or after 10 seconds at the latest.
+- The first notes of a disc were lost on the first playback after the DAC was
+  switched on or connected: a DAC changes its clock on the first stream it gets
+  and mutes its output while it locks. The player now sends the DAC a moment of
+  silence while the disc starts to be read, so it is locked when the music
+  arrives. The start is not delayed and the audio of the disc is not touched.
 - The drive's eject button took 10 to 20 seconds to open the tray after Stop,
   because the system keeps the tray locked while a disc is inside. The tray is
   now kept unlocked, so the button opens it at once, also during playback.

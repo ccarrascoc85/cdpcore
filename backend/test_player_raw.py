@@ -84,6 +84,8 @@ def fake_player(stack, toc_gate=None, pcm_gate=None, monitor=False):
     stack.enter_context(mock.patch.object(player, "SalvageReader", side_effect=reader))
     stack.enter_context(mock.patch.object(player, "PipeWriter", FakeWriter))
     p._spawn_mpv = spawn
+    p._wake_dac = lambda alsa_device: None
+    stack.enter_context(mock.patch.object(player, "DAC_WAKE_SETTLE", 0.0))
     if not monitor:
         p._monitor_mpv = lambda generation: None
     p._ipc_send = lambda command: sent.append(command)
@@ -141,6 +143,118 @@ class StartReserveTests(unittest.TestCase):
             self.assertTrue(p._cleanup_done.wait(2))
             time.sleep(0.1)
             self.assertFalse(writer.started)
+
+
+class DacWakeTests(unittest.TestCase):
+    """A DAC that has not just played is sent silence before the music."""
+
+    def test_music_waits_for_the_wake_up(self):
+        with ExitStack() as stack:
+            p, _, _, _ = fake_player(stack)
+            woken, release = [], threading.Event()
+            p._wake_dac = lambda alsa_device: (woken.append(alsa_device), release.wait(2))
+            p.play(1, 12, alsa_device="hw:2,0")
+            self.assertTrue(_wait(lambda: p._writer is not None and woken))
+            self.assertEqual(woken, ["hw:2,0"])
+            time.sleep(0.2)
+            self.assertFalse(p._writer.started)
+            release.set()
+            self.assertTrue(_wait(lambda: p._writer.started))
+
+    def test_music_waits_for_the_dac_to_settle(self):
+        with ExitStack() as stack:
+            p, _, _, _ = fake_player(stack)
+            stack.enter_context(mock.patch.object(player, "DAC_WAKE_SETTLE", 0.3))
+            started = time.monotonic()
+            p.play(1, 12)
+            self.assertTrue(_wait(lambda: p._writer is not None and p._writer.started))
+            self.assertGreaterEqual(time.monotonic() - started, 0.3)
+
+    def test_stop_during_the_wake_up_never_starts_the_music(self):
+        with ExitStack() as stack:
+            p, _, _, _ = fake_player(stack)
+            release = threading.Event()
+            p._wake_dac = lambda alsa_device: release.wait(2)
+            p.play(1, 12)
+            self.assertTrue(_wait(lambda: p._writer is not None))
+            writer = p._writer
+            p.stop()
+            release.set()
+            self.assertTrue(p._cleanup_done.wait(2))
+            time.sleep(0.1)
+            self.assertFalse(writer.started)
+
+    def test_a_dac_that_just_played_is_not_woken(self):
+        with ExitStack() as stack:
+            p, _, _, _ = fake_player(stack)
+            stack.enter_context(mock.patch.object(player, "DAC_WAKE_SETTLE", 30.0))
+            woken = []
+            p._wake_dac = woken.append
+            p._dac_warm = ("hw:2,0", time.monotonic())
+            p.play(1, 12, alsa_device="hw:2,0")
+            self.assertTrue(_wait(lambda: p._writer is not None and p._writer.started))
+            self.assertEqual(woken, [])
+
+    def test_cold_after_the_window_or_on_another_output(self):
+        p = player.CDPlayer()
+        self.assertTrue(p._dac_cold("hw:2,0"))
+        p._dac_warm = ("hw:2,0", time.monotonic())
+        self.assertFalse(p._dac_cold("hw:2,0"))
+        self.assertTrue(p._dac_cold("hw:3,0"))
+        p._dac_warm = ("hw:2,0", time.monotonic() - player.DAC_WARM_WINDOW - 1)
+        self.assertTrue(p._dac_cold("hw:2,0"))
+
+    def test_a_stream_closed_by_stop_leaves_the_dac_warm(self):
+        with ExitStack() as stack:
+            p, _, _, _ = fake_player(stack)
+            p.play(1, 12, alsa_device="hw:2,0")
+            self.assertTrue(_wait(lambda: p._writer is not None and p._writer.started))
+            p._dac_warm = None
+            p._writer.ident, p._writer.join = 1, lambda timeout=None: None
+            p.stop()
+            self.assertFalse(p._dac_cold("hw:2,0"))
+
+    def test_a_stream_that_died_does_not_leave_the_dac_warm(self):
+        with ExitStack() as stack:
+            p, processes, _, _ = fake_player(stack)
+            p.play(1, 12, alsa_device="hw:2,0")
+            self.assertTrue(_wait(lambda: p._writer is not None and p._writer.started))
+            p._dac_warm = None
+            p._writer.ident, p._writer.join = 1, lambda timeout=None: None
+            processes[-1].terminated = True
+            p.stop()
+            self.assertTrue(p._dac_cold("hw:2,0"))
+
+    def test_wake_up_plays_silence_on_the_same_output(self):
+        p = player.CDPlayer()
+        proc = FakeProc()
+        proc.stdin = mock.MagicMock()
+        with mock.patch.object(player.subprocess, "Popen", return_value=proc) as spawn:
+            p._wake_dac("hw:2,0")
+        self.assertEqual(spawn.call_args.args[0],
+                         ["aplay", "-q", "-D", "plughw:2,0", "-t", "raw",
+                          "-f", "S16_LE", "-r", "44100", "-c", "2", "-"])
+        silence = proc.stdin.write.call_args.args[0]
+        self.assertEqual(set(silence), {0})
+        self.assertEqual(len(silence) % c.FRAME, 0)
+        self.assertLessEqual(len(silence), 65536)     # one pipe buffer: the write cannot block
+        proc.stdin.close.assert_called_once()
+        self.assertFalse(p._dac_cold("hw:2,0"))
+        with mock.patch.object(player.subprocess, "Popen", return_value=proc) as spawn:
+            p._wake_dac("hw:2,0")
+        spawn.assert_not_called()
+
+    def test_failed_wake_up_leaves_the_dac_cold(self):
+        p = player.CDPlayer()
+        proc = FakeProc()
+        proc.stdin = mock.MagicMock()
+        proc.wait = lambda timeout=None: 2
+        with mock.patch.object(player.subprocess, "Popen", return_value=proc):
+            p._wake_dac("hw:2,0")
+        self.assertTrue(p._dac_cold("hw:2,0"))
+        with mock.patch.object(player.subprocess, "Popen", side_effect=OSError("no aplay")):
+            p._wake_dac("hw:2,0")
+        self.assertTrue(p._dac_cold("hw:2,0"))
 
 
 class RawPlayerTests(unittest.TestCase):
