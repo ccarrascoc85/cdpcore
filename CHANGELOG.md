@@ -64,6 +64,12 @@ Deployed appliances track tagged releases, not the `main` branch HEAD.
   and mutes its output while it locks. The player now sends the DAC a moment of
   silence while the disc starts to be read, so it is locked when the music
   arrives. The start is not delayed and the audio of the disc is not touched.
+- Unplugging the optical drive during playback showed read errors for a moment
+  before `NO DRIVE`. A drive that is gone is no longer taken for a damaged disc:
+  nothing is counted or muted.
+- A read command lost on its way to the drive (cable or USB failure, no error
+  code from the drive) is sent again, up to twice, before those frames are given
+  up as unreadable. It used to cost about half a second of silence.
 - The drive's eject button took 10 to 20 seconds to open the tray after Stop,
   because the system keeps the tray locked while a disc is inside. The tray is
   now kept unlocked, so the button opens it at once, also during playback.

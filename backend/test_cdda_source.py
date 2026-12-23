@@ -300,6 +300,85 @@ class SourceTests(unittest.TestCase):
         self.assertIsInstance(rd.error, RuntimeError)
         self.assertEqual(d.retries, [8, 128])
 
+    def test_vanished_drive_is_not_a_read_error(self):
+        import errno
+        calls = []
+        def read(lba, n):
+            calls.append(lba)
+            raise OSError(errno.ENODEV, "No such device")
+        d = FakeDrive(read)
+        rd = c.SalvageReader(d, [c.Segment(1, 0, 100)], c.Lookahead())
+        rd.start()
+        end = time.monotonic() + 2
+        while not calls and time.monotonic() < end:
+            time.sleep(0.01)
+        time.sleep(0.2)
+        self.assertEqual(len(calls), 1)                 # waits, does not hammer a missing drive
+        self.assertEqual(rd.snapshot()["failures"], 0)
+        self.assertEqual(rd.snapshot()["unreadable_frames"], 0)
+        rd.stop()
+        rd.join(2)
+        self.assertFalse(rd.is_alive())
+        self.assertIsNone(rd.error)
+        with mock.patch.object(c, "DRIVE_GONE_WAIT", 0.05):
+            rd = c.SalvageReader(FakeDrive(read), [c.Segment(1, 0, 100)], c.Lookahead())
+            rd.run()
+        self.assertIsInstance(rd.error, OSError)
+        self.assertEqual(rd.snapshot()["unreadable_frames"], 0)
+
+    def test_unplugged_drive_shows_no_read_error(self):
+        """What the kernel answers while a drive is pulled out: the read in
+        flight fails in the transport, the next finds no device."""
+        answers = [c.ReadError("status=0 host=7 sense=-", "", 7),
+                   c.ReadError("status=0 host=1 sense=-", "", 1)]
+        calls = []
+        def read(lba, n):
+            calls.append(lba)
+            raise answers[min(len(calls), len(answers)) - 1]
+        with mock.patch.object(c, "TRANSPORT_PAUSE", 0.01):
+            rd = c.SalvageReader(FakeDrive(read), [c.Segment(1, 0, 100)], c.Lookahead())
+            rd.start()
+            end = time.monotonic() + 2
+            while len(calls) < 2 and time.monotonic() < end:
+                time.sleep(0.01)
+            time.sleep(0.2)
+            self.assertEqual(calls, [0, 0])                 # same frames again, then it waits
+            self.assertEqual(rd.snapshot()["failures"], 0)
+            self.assertEqual(rd.snapshot()["unreadable_frames"], 0)
+            rd.stop()
+            rd.join(2)
+        self.assertFalse(rd.is_alive())
+        self.assertIsNone(rd.error)
+
+    def test_transport_error_is_read_again_before_any_audio_is_dropped(self):
+        failed = []
+        def read(lba, n):
+            if lba == 45 and len(failed) < 2:
+                failed.append(lba)
+                raise c.ReadError("status=0 host=7 sense=-", "", 7)
+            return audio(lba, n)
+        with mock.patch.object(c, "TRANSPORT_PAUSE", 0.01):
+            rd, wr, pcm = self.render(FakeDrive(read))
+        self.assertEqual(pcm, audio(0, 100))
+        self.assertEqual(failed, [45, 45])
+        self.assertEqual(rd.snapshot()["failures"], 0)
+        self.assertEqual(rd.snapshot()["unreadable_frames"], 0)
+
+    def test_transport_error_that_persists_is_a_read_error(self):
+        def failing(error):
+            return FakeDrive(lambda lba, n: (_ for _ in ()).throw(error)
+                             if lba <= 45 < lba + n else audio(lba, n))
+        with mock.patch.object(c, "TRANSPORT_PAUSE", 0.0):
+            transport = failing(c.ReadError("status=0 host=7 sense=-", "", 7))
+            rd, wr, pcm = self.render(transport)
+            self.assertEqual(wr.frames_written, 100)
+            self.assertGreater(rd.snapshot()["failures"], 0)
+            self.assertGreater(rd.snapshot()["unreadable_frames"], 0)
+            self.assertEqual(transport.calls.count((45, 45)), 1 + c.TRANSPORT_RETRIES)
+            media = failing(c.ReadError("medium", "03/11/00"))
+            self.render(media)
+            self.assertEqual(media.calls.count((45, 45)), 1)    # a media error is not asked again
+
     def test_stop_during_read_and_pipe_closes(self):
         entered, release = threading.Event(), threading.Event()
         def read(lba, n):

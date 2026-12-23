@@ -6,6 +6,7 @@ other hosts. Only damaged samples pass through the concealment routines.
 import array
 import collections
 import ctypes
+import errno
 import logging
 import math
 import os
@@ -21,6 +22,10 @@ C2 = 294
 FPS = 75
 SILENCE_FRAME = bytes(FRAME)
 SG_IO = 0x2285
+DRIVE_GONE_WAIT = 5.0   # s a reader whose drive vanished waits to be stopped
+TRANSPORT_RETRIES = 2   # times a command lost on the way to the drive is sent again
+TRANSPORT_PAUSE = 0.1   # s before each of them
+DID_NO_CONNECT, DID_ERROR = 1, 7    # SCSI host status: device not there / transport failure
 NONBLOCK = getattr(os, "O_NONBLOCK", 0)
 logger = logging.getLogger(__name__)
 
@@ -574,7 +579,19 @@ class SalvageReader(threading.Thread):
             if self._inject and lba < self._inject[1] and lba + n > self._inject[0]:
                 self.stop_flag.wait(self._inject[2])
                 raise ReadError("injected unreadable sector", "03/11/00")
-            result = self.drive.read(lba, n)
+            for again in range(TRANSPORT_RETRIES, -1, -1):
+                try:
+                    result = self.drive.read(lba, n)
+                    break
+                except ReadError as exc:
+                    # A transport failure without sense data says nothing about
+                    # the disc: the command was lost on the way (cable, USB), as
+                    # when the drive is being unplugged. The same frames are
+                    # asked for again before they are given up as unreadable.
+                    if (not again or exc.host_status != DID_ERROR or exc.sense
+                            or self.stop_flag.wait(TRANSPORT_PAUSE)):
+                        raise
+                    logger.warning("cdda: transport error at LBA %s (%s fr); reading it again", lba, n)
             pcm, flags = result if isinstance(result, tuple) else (result, [0] * n)
             if len(pcm) != FRAME * n or len(flags) != n:
                 raise ReadError("Short READ CD response")
@@ -585,6 +602,16 @@ class SalvageReader(threading.Thread):
                 self.la.trouble()
             return pcm, flags
         except (ReadError, OSError) as exc:
+            if (exc.errno in (errno.ENODEV, errno.ENXIO) if isinstance(exc, OSError)
+                    else exc.host_status == DID_NO_CONNECT):
+                # The drive itself is gone (unplugged, lost power): the disc is
+                # not damaged, so nothing is counted or muted. The disc monitor
+                # drops the disc and stops this reader once it sees the drive
+                # missing; if it does not, the segment ends with this error.
+                logger.warning("cdda: drive gone at LBA %s: %s", lba, exc)
+                if not self.stop_flag.wait(DRIVE_GONE_WAIT):
+                    raise
+                return None
             self._count("failures")
             self._consecutive_errors += 1
             self.la.trouble()
