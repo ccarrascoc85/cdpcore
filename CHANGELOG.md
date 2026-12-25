@@ -16,6 +16,8 @@ Deployed appliances track tagged releases, not the `main` branch HEAD.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-25
+
 ### Added
 
 - **Play on insertion**, off by default, in Advanced playback on the system page.
@@ -31,16 +33,16 @@ Deployed appliances track tagged releases, not the `main` branch HEAD.
 - The listening page shows `NO DRIVE`, and the Roon extension reports it, while
   no optical drive is attached.
 - **Power** block at the foot of System on the system page, folded to one line
-  with the state of the Raspberry Pi supply. Opened, it tells how many times the supply
-  dropped since the player started, when it last did and how many of those
-  were during playback. The listening page shows `LOW POWER` when the supply
-  dropped during the current playback. It only reads a sensor of the board,
-  from its own thread; playback is not involved.
+  with the state of the Raspberry Pi supply. Opened, it tells how many times the
+  supply dropped since the player started, when it last did and how many of
+  those were during playback. The listening page shows `LOW POWER` when the
+  supply dropped during the current playback. It only reads a sensor of the
+  board, from its own thread; playback is not involved.
 - **Playback incidents** block at the foot of CD Drive on the system page,
-  folded to one line with their number: the times the drive stalled and the times the drive
-  or the DAC were lost while a disc was playing. They are what the player saw,
-  not measurements; a short power supply, a damaged disc or a loose cable can
-  cause them.
+  folded to one line with their number: the times the drive stalled and the
+  times the drive or the DAC were lost while a disc was playing. They are what
+  the player saw, not measurements; a short power supply, a damaged disc or a
+  loose cable can cause them.
 
 ### Changed
 
@@ -51,34 +53,31 @@ Deployed appliances track tagged releases, not the `main` branch HEAD.
 
 - Unplugging the optical drive, or a drive losing power, left the loaded disc on
   the display with controls that did nothing. The disc is now dropped at once
-  and read again when the drive is back.
-- A disc that MusicBrainz knows but the Cover Art Archive has no image for was
-  shown without cover art. The iTunes search is now used for it, and it prefers
-  the result that names the album and artist.
-- Playback could start with the two-second reserve still empty when the drive
-  was slow in its first seconds (just spun up or just reconnected), and stumble
-  right after the first notes. The sound now starts once the reserve is full,
-  or after 10 seconds at the latest.
+  and read again when the drive is back. A drive that is gone is no longer
+  taken for a damaged disc: no read errors are counted or shown for it.
+- A read command lost on its way to the drive (cable or USB failure, no error
+  code from the drive) is sent again, up to twice, before those frames are given
+  up as unreadable. It used to cost about half a second of silence.
 - The first notes of a disc were lost on the first playback after the DAC was
   switched on or connected: a DAC changes its clock on the first stream it gets
   and mutes its output while it locks. The player now sends the DAC a moment of
   silence while the disc starts to be read, so it is locked when the music
   arrives. The start is not delayed and the audio of the disc is not touched.
-- Unplugging the optical drive during playback showed read errors for a moment
-  before `NO DRIVE`. A drive that is gone is no longer taken for a damaged disc:
-  nothing is counted or muted.
-- A read command lost on its way to the drive (cable or USB failure, no error
-  code from the drive) is sent again, up to twice, before those frames are given
-  up as unreadable. It used to cost about half a second of silence.
+- Playback could start with the two-second reserve still empty when the drive
+  was slow in its first seconds (just spun up or just reconnected), and stumble
+  right after the first notes. The sound now starts once the reserve is full,
+  or after 10 seconds at the latest.
+- Switching off or unplugging the DAC during playback left the player showing
+  PLAYING in silence until Stop was pressed. Playback now stops and the status
+  line shows `NO DAC`.
+- A disc that MusicBrainz knows but the Cover Art Archive has no image for was
+  shown without cover art. The iTunes search is now used for it, and it prefers
+  the result that names the album and artist.
 - The drive's eject button took 10 to 20 seconds to open the tray after Stop,
   because the system keeps the tray locked while a disc is inside. The tray is
   now kept unlocked, so the button opens it at once, also during playback.
 - The listening page could stop updating until it was reloaded when its live
   connection went silent. It now notices within seconds and reconnects.
-
-- Switching off or unplugging the DAC during playback left the player showing
-  PLAYING in silence until Stop was pressed. Playback now stops and the status
-  line shows `NO DAC`.
 - Album data that arrives after the disc was removed is discarded.
 - After the last track, the display could keep the last track number and title
   instead of clearing them, when a status poll noticed the end of the disc
